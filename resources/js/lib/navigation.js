@@ -29,7 +29,7 @@ export const navigation = [
             // Employees without finance access: their own expenses and advances.
             { label: 'مصروفاتي', href: '/finance/expenses', match: '/finance', icon: ReceiptText, perm: 'finance.expense', unless: 'finance.view' },
             { label: 'الموارد البشرية', href: '/hr', match: '/hr', icon: UserRound, perm: ['hr.view', 'hr.approve_leave'] },
-            { label: 'الأصول', icon: Package, perm: 'assets.view', soon: true },
+            { label: 'الأصول', href: '/assets', match: '/assets', icon: Package, perm: 'assets.view' },
             { label: 'التواصل', icon: MessagesSquare, perm: 'comms.view', soon: true },
             { label: 'التقارير', icon: BarChart3, perm: 'reports.view', soon: true },
         ],

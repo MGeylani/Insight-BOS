@@ -148,6 +148,13 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
                     <div class="flex flex-wrap gap-2"><Badge v-for="t in e.teams" :key="t.id" :tone="t.leader ? 'navy' : 'slate'">{{ t.name }}<span v-if="t.leader"> · قائد</span></Badge></div>
                 </div>
 
+                <div v-if="e.assets?.length" class="card p-5">
+                    <h3 class="mb-3 text-sm font-semibold text-navy">العهد</h3>
+                    <ul class="space-y-2">
+                        <li v-for="x in e.assets" :key="x.id"><Link :href="`/assets/${x.id}`" class="flex items-center gap-2 text-sm hover:text-brand"><span class="num text-xs text-slate-500">{{ x.tag }}</span> {{ x.name }}</Link></li>
+                    </ul>
+                </div>
+
                 <div v-if="e.reports.length" class="card p-5">
                     <h3 class="mb-3 text-sm font-semibold text-navy">يدير</h3>
                     <ul class="space-y-2">
@@ -158,6 +165,7 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
         </div>
 
         <Modal v-model="leaving" title="إنهاء الخدمة">
+            <p v-if="e.assets?.length" class="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">في عهدته {{ e.assets.length }} أصل؛ استلمها قبل إنهاء الخدمة.</p>
             <p class="mb-4 text-sm text-slate-600">يُسجَّل آخر يوم عمل ويُوقف دخوله إلى النظام. تبقى سجلاته ومهامه. أنشئ «قائمة مغادرة» لتتبع تسليم العهد والحسابات.</p>
             <div class="grid gap-4">
                 <Field label="آخر يوم عمل" id="ed" :error="leave.errors.end_date" required><input id="ed" v-model="leave.end_date" type="date" class="field-input" /></Field>

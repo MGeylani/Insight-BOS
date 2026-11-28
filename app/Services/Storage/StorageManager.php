@@ -63,6 +63,9 @@ class StorageManager
             // Employee documents: «الموارد البشرية/<name #id>» under the BOS root.
             $owner instanceof \App\Models\Employee => self::remember($c, "employee:{$owner->id}", fn () => self::path($driver,
                 self::root($c, $driver), ['الموارد البشرية', Driver::cleanName((string) $owner->user?->name).' #'.$owner->id])),
+            // Asset invoices and photos: «الأصول/<tag name>» under the BOS root.
+            $owner instanceof \App\Models\Asset => self::remember($c, "asset:{$owner->id}", fn () => self::path($driver,
+                self::root($c, $driver), ['الأصول', Driver::cleanName($owner->tag.' '.$owner->name)])),
             default => throw new StorageException('لا يوجد مجلد تخزين لهذا النوع من السجلات.'),
         };
     }
@@ -74,6 +77,9 @@ class StorageManager
         $keys = ['root', "client:$clientId", "client:$clientId:contracts", "client:$clientId:quotes", "client:$clientId:tasks", "client:$clientId:invoices"];
         if ($owner instanceof \App\Models\Expense) {
             $keys[] = 'expenses:'.$owner->date->format('Y-m');
+        }
+        if ($owner instanceof \App\Models\Asset) {
+            $keys[] = "asset:{$owner->id}";
         }
         if ($owner instanceof \App\Models\Employee) {
             $keys[] = "employee:{$owner->id}";

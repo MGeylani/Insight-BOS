@@ -120,6 +120,7 @@ class EmployeeController extends Controller
                     'hourly_cost' => $u->hourly_cost !== null ? (float) $u->hourly_cost : null,
                 ] : null,
                 'month_minutes' => (int) (clone $month)->sum('minutes'),
+                'assets' => \App\Services\Assets\Assets::heldBy($u->id),
                 'open_tasks' => \App\Models\Task::whereNull('completed_at')->whereHas('assignees', fn ($q) => $q->where('users.id', $u->id))->count(),
             ],
             'checklists' => $employee->checklists->sortByDesc('id')->values()->map(fn (HrChecklist $c) => [

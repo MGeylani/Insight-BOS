@@ -56,6 +56,7 @@ use App\Http\Controllers\Finance\ReimbursementController;
 use App\Http\Controllers\Finance\BudgetController;
 use App\Http\Controllers\Finance\FinanceReportController;
 use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
+use App\Http\Controllers\Assets\AssetController;
 use App\Http\Controllers\Hr\AttendanceController;
 use App\Http\Controllers\Hr\EmployeeController;
 use App\Http\Controllers\Hr\LeaveController;
@@ -480,6 +481,37 @@ Route::middleware('auth')->group(function () {
             Route::post('leave-types', [LeaveController::class, 'storeType'])->name('leave-types.store');
             Route::put('leave-types/{type}', [LeaveController::class, 'updateType'])->name('leave-types.update');
             Route::post('leave-allowances/{user}', [LeaveController::class, 'allowance'])->name('leave-allowances.store');
+        });
+    });
+
+    // Assets. The current holder opens the asset they hold without assets.view (checked in show).
+    Route::prefix('assets')->name('assets.')->group(function () {
+        Route::get('{asset}', [AssetController::class, 'show'])->whereNumber('asset')->name('show');
+        Route::middleware('can:assets.view')->group(function () {
+            Route::get('/', [AssetController::class, 'index'])->name('index');
+            Route::get('tag/{tag}', [AssetController::class, 'byTag'])->name('tag');
+            Route::get('labels', [AssetController::class, 'labels'])->name('labels');
+            Route::get('scan', [AssetController::class, 'scan'])->name('scan');
+        });
+        Route::middleware('can:assets.create')->group(function () {
+            Route::get('create', [AssetController::class, 'create'])->name('create');
+            Route::post('/', [AssetController::class, 'store'])->name('store');
+        });
+        Route::middleware('can:assets.edit')->group(function () {
+            Route::get('{asset}/edit', [AssetController::class, 'edit'])->name('edit');
+            Route::put('{asset}', [AssetController::class, 'update'])->name('update');
+            Route::post('{asset}/maintenance', [AssetController::class, 'maintenance'])->name('maintenance');
+            Route::post('categories', [AssetController::class, 'storeCategory'])->name('categories.store');
+            Route::put('categories/{category}', [AssetController::class, 'updateCategory'])->name('categories.update');
+            Route::delete('categories/{category}', [AssetController::class, 'destroyCategory'])->name('categories.destroy');
+        });
+        Route::middleware('can:assets.assign')->group(function () {
+            Route::post('{asset}/assign', [AssetController::class, 'assign'])->name('assign');
+            Route::post('{asset}/receive', [AssetController::class, 'receive'])->name('receive');
+        });
+        Route::middleware('can:assets.delete')->group(function () {
+            Route::post('{asset}/dispose', [AssetController::class, 'dispose'])->name('dispose');
+            Route::post('{asset}/undispose', [AssetController::class, 'undispose'])->name('undispose');
         });
     });
 
