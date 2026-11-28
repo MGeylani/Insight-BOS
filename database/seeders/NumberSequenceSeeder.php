@@ -18,6 +18,7 @@ class NumberSequenceSeeder extends Seeder
             ['type' => 'project', 'label' => 'المشاريع', 'prefix' => 'PRJ'],
             ['type' => 'advance', 'label' => 'السلف والعهد', 'prefix' => 'ADV'],
             ['type' => 'vendor_payment', 'label' => 'دفعات الموردين', 'prefix' => 'VP'],
+            ['type' => 'employee', 'label' => 'أرقام الموظفين', 'prefix' => 'EMP', 'yearly_reset' => false],
         ];
         foreach ($rows as $r) {
             NumberSequence::firstOrCreate(['type' => $r['type']], $r + ['padding' => 4, 'yearly_reset' => true]);
