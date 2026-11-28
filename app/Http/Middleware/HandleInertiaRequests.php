@@ -48,6 +48,11 @@ class HandleInertiaRequests extends Middleware
                     'task' => $task ? ['id' => $task->id, 'code' => $task->code(), 'title' => $task->title] : null,
                 ] : null;
             },
+            // Teams, so people pickers can add a whole team at once.
+            'teams' => fn () => $user && ! $user->is_guest
+                ? \App\Models\Team::with('members:id')->orderBy('name')->get(['id', 'name', 'leader_id'])
+                    ->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'members' => array_values(array_unique(array_filter([$t->leader_id, ...$t->members->pluck('id')->all()])))])
+                : [],
             'alerts' => fn () => [
                 'missing_rates' => $user && $user->hasPermission('settings.exchange_rates')
                     ? ExchangeRates::missingToday() : [],

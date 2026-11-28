@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { UserPlus, Check } from '@lucide/vue';
+import { usePage } from '@inertiajs/vue3';
+import { UserPlus, Check, UsersRound } from '@lucide/vue';
 import Dropdown from '@/components/Dropdown.vue';
 import Avatar from '@/components/Avatar.vue';
 
@@ -9,6 +10,10 @@ const emit = defineEmits(['update:modelValue']);
 const q = ref('');
 const selected = computed(() => props.modelValue.map((id) => props.users.find((u) => u.id === id) ?? { id, name: '؟' }));
 const filtered = computed(() => props.users.filter((u) => !q.value || u.name.includes(q.value)));
+// Teams whose members can all be picked here; choosing one adds every member.
+const page = usePage();
+const teams = computed(() => (page.props.teams ?? []).filter((t) => t.members.length && t.members.every((id) => props.users.some((u) => u.id === id)) && (!q.value || t.name.includes(q.value))));
+const addTeam = (t) => emit('update:modelValue', [...new Set([...props.modelValue, ...t.members])]);
 function toggle(id) {
     const ids = props.modelValue.includes(id) ? props.modelValue.filter((x) => x !== id) : [...props.modelValue, id];
     emit('update:modelValue', ids);
@@ -29,6 +34,12 @@ function toggle(id) {
             </button>
         </template>
         <input v-model="q" class="field-input mb-1 py-1.5 text-sm" placeholder="بحث…" />
+        <button v-for="t in teams" :key="'t' + t.id" type="button" class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50" :title="`إضافة كل أعضاء ${t.name}`" @click="addTeam(t)">
+            <span class="flex size-6 items-center justify-center rounded-full bg-navy-50 text-navy"><UsersRound class="size-3.5" /></span>
+            <span class="flex-1 truncate text-start">{{ t.name }}</span>
+            <span class="num text-xs text-slate-400">{{ t.members.length }}</span>
+        </button>
+        <div v-if="teams.length" class="my-1 border-t border-slate-100" />
         <button v-for="u in filtered" :key="u.id" type="button" class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50" @click="toggle(u.id)">
             <Avatar :name="u.name" />
             <span class="flex-1 truncate text-start">{{ u.name }}</span>

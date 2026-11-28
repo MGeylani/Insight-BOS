@@ -55,6 +55,9 @@ use App\Http\Controllers\Finance\AdvanceController;
 use App\Http\Controllers\Finance\ReimbursementController;
 use App\Http\Controllers\Finance\BudgetController;
 use App\Http\Controllers\Finance\FinanceReportController;
+use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
+use App\Http\Controllers\Hr\EmployeeController;
+use App\Http\Controllers\Hr\StructureController;
 use Illuminate\Support\Facades\Route;
 
 // Intake forms: public ones open without signing in; internal ones send guests to the login page.
@@ -401,6 +404,37 @@ Route::middleware('auth')->group(function () {
         Route::middleware('can:tasks.delete')->group(function () {
             Route::delete('{task}', [TaskController::class, 'destroy'])->name('destroy');
             Route::post('{id}/restore', [TaskController::class, 'restore'])->whereNumber('id')->name('restore');
+        });
+    });
+
+    // Human resources. Own record and checklist items open without hr.view (checked in the controllers).
+    Route::prefix('hr')->name('hr.')->group(function () {
+        Route::get('me', [EmployeeController::class, 'me'])->name('me');
+        Route::get('employees/{employee}', [EmployeeController::class, 'show'])->whereNumber('employee')->name('employees.show');
+        Route::post('checklist-items/{item}/toggle', [HrChecklistController::class, 'toggle'])->name('checklists.toggle');
+        Route::middleware('can:hr.view')->group(function () {
+            Route::get('employees', [EmployeeController::class, 'index'])->name('employees.index');
+            Route::get('structure', [StructureController::class, 'index'])->name('structure');
+        });
+        Route::middleware('can:hr.create')->group(function () {
+            Route::get('employees/create', [EmployeeController::class, 'create'])->name('employees.create');
+            Route::post('employees', [EmployeeController::class, 'store'])->name('employees.store');
+        });
+        Route::middleware('can:hr.edit')->group(function () {
+            Route::get('employees/{employee}/edit', [EmployeeController::class, 'edit'])->name('employees.edit');
+            Route::put('employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
+            Route::post('employees/{employee}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
+            Route::post('employees/{employee}/reinstate', [EmployeeController::class, 'reinstate'])->name('employees.reinstate');
+            Route::post('employees/{employee}/checklists', [HrChecklistController::class, 'store'])->name('checklists.store');
+            Route::post('checklists/{checklist}/items', [HrChecklistController::class, 'addItem'])->name('checklists.items.store');
+            Route::delete('checklist-items/{item}', [HrChecklistController::class, 'destroyItem'])->name('checklists.items.destroy');
+            Route::delete('checklists/{checklist}', [HrChecklistController::class, 'destroy'])->name('checklists.destroy');
+            Route::post('departments', [StructureController::class, 'storeDepartment'])->name('departments.store');
+            Route::put('departments/{department}', [StructureController::class, 'updateDepartment'])->name('departments.update');
+            Route::delete('departments/{department}', [StructureController::class, 'destroyDepartment'])->name('departments.destroy');
+            Route::post('teams', [StructureController::class, 'storeTeam'])->name('teams.store');
+            Route::put('teams/{team}', [StructureController::class, 'updateTeam'])->name('teams.update');
+            Route::delete('teams/{team}', [StructureController::class, 'destroyTeam'])->name('teams.destroy');
         });
     });
 

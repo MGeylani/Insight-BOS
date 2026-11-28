@@ -56,6 +56,7 @@ class AppServiceProvider extends ServiceProvider
             'advance' => \App\Models\Advance::class,
             'vendor_payment' => \App\Models\VendorPayment::class,
             'reimbursement' => \App\Models\Reimbursement::class,
+            'employee' => \App\Models\Employee::class,
         ]);
 
         Password::defaults(fn () => Password::min(10)->letters()->numbers());

@@ -144,6 +144,8 @@ class MyWorkTest extends TestCase
 
     public function test_reminders_and_morning_digest(): void
     {
+        // Fixed mid-morning clock: travelling an hour must not cross midnight.
+        $this->travelTo(today()->setTime(10, 0));
         $t = Tasks::create($this->list, ['title' => 'متابعة المطبعة', 'due_date' => today()->toDateString()], $this->u);
         $this->post('/reminders', ['task_id' => $t->id, 'remind_at' => now()->addHour()->format('Y-m-d H:i'), 'note' => 'اتصل بالمطبعة'])->assertSessionHasNoErrors();
         $this->post('/reminders', ['remind_at' => now()->subDay()->format('Y-m-d H:i')])->assertSessionHasErrors('remind_at');
