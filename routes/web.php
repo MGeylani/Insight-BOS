@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\RoleTemplateController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Comms\AnnouncementController;
 use App\Http\Controllers\Comms\ChatController;
 use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\Auth\LoginController;
@@ -565,6 +566,17 @@ Route::middleware('auth')->group(function () {
         Route::post('{channel}/leave', [ChatController::class, 'leave'])->name('leave');
         Route::post('{channel}/archive', [ChatController::class, 'archive'])->name('archive');
         Route::post('{channel}/mute', [ChatController::class, 'mute'])->name('mute');
+    });
+
+    // Announcements: every staff member reads theirs; publishing is checked in the controller (comms.announce).
+    Route::prefix('announcements')->name('announcements.')->group(function () {
+        Route::get('/', [AnnouncementController::class, 'index'])->name('index');
+        Route::post('/', [AnnouncementController::class, 'store'])->name('store');
+        Route::get('{announcement}', [AnnouncementController::class, 'show'])->name('show');
+        Route::put('{announcement}', [AnnouncementController::class, 'update'])->name('update');
+        Route::delete('{announcement}', [AnnouncementController::class, 'destroy'])->name('destroy');
+        Route::post('{announcement}/acknowledge', [AnnouncementController::class, 'acknowledge'])->name('acknowledge');
+        Route::post('{announcement}/remind', [AnnouncementController::class, 'remind'])->name('remind');
     });
 
     Route::prefix('admin')->name('admin.')->group(function () {
