@@ -66,6 +66,11 @@ class StorageManager
             // Asset invoices and photos: «الأصول/<tag name>» under the BOS root.
             $owner instanceof \App\Models\Asset => self::remember($c, "asset:{$owner->id}", fn () => self::path($driver,
                 self::root($c, $driver), ['الأصول', Driver::cleanName($owner->tag.' '.$owner->name)])),
+            // Chat files: the project's folder for project channels, else «التواصل/<channel #id>» under the BOS root.
+            $owner instanceof \App\Models\Channel => $owner->type === 'project' && $owner->project
+                ? self::folderFor($c, $owner->project)
+                : self::remember($c, "channel:{$owner->id}", fn () => self::path($driver,
+                    self::root($c, $driver), ['التواصل', Driver::cleanName($owner->type === 'dm' ? 'رسائل خاصة' : (string) $owner->name).' #'.$owner->id])),
             default => throw new StorageException('لا يوجد مجلد تخزين لهذا النوع من السجلات.'),
         };
     }
@@ -83,6 +88,12 @@ class StorageManager
         }
         if ($owner instanceof \App\Models\Employee) {
             $keys[] = "employee:{$owner->id}";
+        }
+        if ($owner instanceof \App\Models\Channel) {
+            $keys[] = "channel:{$owner->id}";
+            if ($owner->project_id) {
+                $keys[] = "project:{$owner->project_id}";
+            }
         }
         if ($owner instanceof Project) {
             $keys[] = "project:{$owner->id}";

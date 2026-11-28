@@ -37,6 +37,7 @@ class Attachments
         'expense' => [\App\Models\Expense::class, 'finance'],
         'employee' => [\App\Models\Employee::class, 'hr'],
         'asset' => [\App\Models\Asset::class, 'assets'],
+        'channel' => [\App\Models\Channel::class, 'comms'],
     ];
 
     private const TEMP_DIR = 'attachment-uploads';
@@ -53,6 +54,10 @@ class Attachments
         // Expense receipts: whoever sees the expense views them; its submitter (while pending), approvers and finance add or remove them.
         if ($owner instanceof \App\Models\Expense) {
             return $action === 'view' ? $owner->isVisibleTo($user) : \App\Services\Finance\Expenses::canAttach($user, $owner);
+        }
+        // Chat files: readers of the channel see them, anyone who may post there uploads them.
+        if ($owner instanceof \App\Models\Channel) {
+            return $action === 'view' ? \App\Services\Comms\Chat::canRead($user, $owner) : \App\Services\Comms\Chat::canPost($user, $owner);
         }
         $module = self::TYPES[$owner->getMorphClass()][1] ?? null;
 

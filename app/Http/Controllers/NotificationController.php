@@ -28,6 +28,7 @@ class NotificationController extends Controller
             'unread' => $user->unreadNotifications()->count(),
             'fresh' => $after ? $user->unreadNotifications()->where('created_at', '>', $after)->latest()->limit(5)->get()
                 ->map(fn ($n) => ['id' => $n->id, 'data' => $n->data, 'created_at' => $n->created_at->toIso8601String()]) : [],
+            'chat_unread' => \App\Services\Comms\Chat::unreadTotal($user),
             'now' => now()->toIso8601String(),
         ]);
     }

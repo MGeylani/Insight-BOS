@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\RoleTemplateController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Comms\ChatController;
 use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
@@ -538,6 +539,32 @@ Route::middleware('auth')->group(function () {
             Route::post('{asset}/dispose', [AssetController::class, 'dispose'])->name('dispose');
             Route::post('{asset}/undispose', [AssetController::class, 'undispose'])->name('undispose');
         });
+    });
+
+    // Internal chat (phase 6): access is checked per channel in the controller (members, open channels).
+    Route::prefix('chat')->name('chat.')->middleware('can:comms.view')->group(function () {
+        Route::get('/', [ChatController::class, 'index'])->name('index');
+        Route::get('search', [ChatController::class, 'search'])->name('search');
+        Route::get('task-lists', [ChatController::class, 'taskLists'])->name('task-lists');
+        Route::post('channels', [ChatController::class, 'storeChannel'])->name('channels.store');
+        Route::post('dm/{user}', [ChatController::class, 'dm'])->name('dm');
+        Route::get('messages/{message}/thread', [ChatController::class, 'thread'])->name('thread');
+        Route::patch('messages/{message}', [ChatController::class, 'update'])->name('messages.update');
+        Route::delete('messages/{message}', [ChatController::class, 'destroy'])->name('messages.destroy');
+        Route::post('messages/{message}/react', [ChatController::class, 'react'])->name('messages.react');
+        Route::post('messages/{message}/task', [ChatController::class, 'toTask'])->name('messages.task');
+        Route::get('{channel}', [ChatController::class, 'show'])->whereNumber('channel')->name('show');
+        Route::get('{channel}/older', [ChatController::class, 'older'])->name('older');
+        Route::get('{channel}/poll', [ChatController::class, 'poll'])->name('poll');
+        Route::post('{channel}/messages', [ChatController::class, 'store'])->middleware('throttle:120,1')->name('messages.store');
+        Route::put('{channel}', [ChatController::class, 'updateChannel'])->name('channels.update');
+        Route::post('{channel}/members', [ChatController::class, 'addMembers'])->name('members.add');
+        Route::delete('{channel}/members/{user}', [ChatController::class, 'removeMember'])->name('members.remove');
+        Route::post('{channel}/members/{user}/admin', [ChatController::class, 'admin'])->name('members.admin');
+        Route::post('{channel}/join', [ChatController::class, 'join'])->name('join');
+        Route::post('{channel}/leave', [ChatController::class, 'leave'])->name('leave');
+        Route::post('{channel}/archive', [ChatController::class, 'archive'])->name('archive');
+        Route::post('{channel}/mute', [ChatController::class, 'mute'])->name('mute');
     });
 
     Route::prefix('admin')->name('admin.')->group(function () {

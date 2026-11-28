@@ -58,6 +58,7 @@ class AppServiceProvider extends ServiceProvider
             'reimbursement' => \App\Models\Reimbursement::class,
             'employee' => \App\Models\Employee::class,
             'asset' => \App\Models\Asset::class,
+            'channel' => \App\Models\Channel::class,
         ]);
 
         Password::defaults(fn () => Password::min(10)->letters()->numbers());

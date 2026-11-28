@@ -137,6 +137,9 @@ class AttachmentController extends Controller
     {
         $owner = $attachment->attachable;
         abort_unless($owner && Attachments::can($request->user(), $owner, 'edit'), 403);
+        // A chat file is removed by whoever uploaded it or a manager of the channel.
+        abort_if($owner instanceof \App\Models\Channel && (int) $attachment->uploaded_by !== $request->user()->id
+            && ! \App\Services\Comms\Chat::canManage($request->user(), $owner), 403);
         Attachments::delete($attachment);
 
         return back()->with('success', 'حُذف الملف.');
