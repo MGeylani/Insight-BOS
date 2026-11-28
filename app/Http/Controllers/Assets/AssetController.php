@@ -98,6 +98,10 @@ class AssetController extends Controller
                     'received_by' => $h->receiver?->name, 'condition_in' => $h->condition_in, 'note_in' => $h->note_in,
                 ]),
             ],
+            'bookings' => $asset->bookings()->with(['user:id,name', 'project:id,name,number'])->active()->where('ends_at', '>=', now())->orderBy('starts_at')->limit(20)->get()
+                ->map(fn ($b) => AssetOpsController::booking($b) + ['can_cancel' => \App\Services\Assets\AssetOperations::canCancelBooking($user, $b)]),
+            'maintenance' => $asset->maintenances()->with('vendor:id,name')->orderByRaw("case when status = 'scheduled' then 0 else 1 end")->latest('scheduled_on')->limit(30)->get()
+                ->map(fn ($m) => AssetOpsController::maint($m)),
             'files' => $user->hasPermission('assets.view') ? Attachments::payload($asset, $user) : null,
             'people' => $canAssign ? User::where('is_active', true)->where('is_guest', false)->orderBy('name')->get(['id', 'name']) : [],
             'vocab' => self::vocab(),

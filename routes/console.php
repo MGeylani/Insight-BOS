@@ -100,3 +100,10 @@ Artisan::command('hr:attendance-close', function () {
 })->purpose('Close attendance sessions left open overnight');
 
 \Illuminate\Support\Facades\Schedule::command('hr:attendance-close')->dailyAt('00:05')->withoutOverlapping();
+
+// Assets: subscription renewals (7 days ahead), due maintenance (3 days ahead), ending warranties (30 days ahead).
+Artisan::command('assets:reminders', function () {
+    $this->info('Sent '.\App\Services\Assets\AssetOperations::reminders().' reminder(s).');
+})->purpose('Remind the assets team of renewals, maintenance and warranties');
+
+\Illuminate\Support\Facades\Schedule::command('assets:reminders')->dailyAt('08:05')->withoutOverlapping();
