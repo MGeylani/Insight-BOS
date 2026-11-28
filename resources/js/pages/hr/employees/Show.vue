@@ -69,7 +69,7 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
                         <div><dt class="text-xs text-slate-500">تاريخ المباشرة</dt><dd class="num mt-0.5 font-medium">{{ e.hire_date || '—' }}</dd></div>
                         <div><dt class="text-xs text-slate-500">مكان العمل</dt><dd class="mt-0.5 font-medium">{{ e.work_location || '—' }}</dd></div>
                         <div><dt class="text-xs text-slate-500">ساعات اليوم</dt><dd class="num mt-0.5 font-medium">{{ e.user.capacity_hours }} ساعة</dd></div>
-                        <div><dt class="text-xs text-slate-500">أيام الدوام</dt><dd class="mt-0.5 font-medium">{{ e.user.work_days.map((d) => days[d]).join('، ') }}</dd></div>
+                        <div><dt class="text-xs text-slate-500">أيام الدوام</dt><dd class="mt-0.5 font-medium">{{ e.user.work_days.map((d) => days[d]).join('، ') }} <span class="text-xs font-normal text-slate-400">{{ e.user.own_days ? '(خاصة)' : '(جدول الشركة)' }}</span></dd></div>
                         <div v-if="e.personal_email"><dt class="text-xs text-slate-500">البريد الشخصي</dt><dd class="mt-0.5 font-medium" dir="ltr">{{ e.personal_email }}</dd></div>
                         <div v-if="e.address"><dt class="text-xs text-slate-500">العنوان</dt><dd class="mt-0.5 font-medium">{{ e.address }}</dd></div>
                         <div v-if="e.emergency_name || e.emergency_phone"><dt class="text-xs text-slate-500">جهة الطوارئ</dt><dd class="mt-0.5 font-medium">{{ e.emergency_name }} <span dir="ltr">{{ e.emergency_phone }}</span></dd></div>
@@ -146,6 +146,13 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
                     <h3 class="mb-3 text-sm font-semibold text-navy">الفرق</h3>
                     <p v-if="!e.teams.length" class="text-sm text-slate-500">ليس في أي فريق.</p>
                     <div class="flex flex-wrap gap-2"><Badge v-for="t in e.teams" :key="t.id" :tone="t.leader ? 'navy' : 'slate'">{{ t.name }}<span v-if="t.leader"> · قائد</span></Badge></div>
+                </div>
+
+                <div v-if="e.locations?.length" class="card p-5">
+                    <h3 class="mb-3 text-sm font-semibold text-navy">أماكن العمل الخاصة</h3>
+                    <ul class="space-y-1.5 text-sm">
+                        <li v-for="l in e.locations" :key="l.id"><a :href="`https://www.google.com/maps?q=${l.lat},${l.lng}`" target="_blank" rel="noopener" class="hover:text-brand">{{ l.name }}</a> <span class="num text-xs text-slate-400">{{ l.radius_m }} م</span></li>
+                    </ul>
                 </div>
 
                 <div v-if="e.assets?.length" class="card p-5">

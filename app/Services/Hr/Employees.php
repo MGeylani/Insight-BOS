@@ -70,6 +70,9 @@ class Employees
             if ($hourly !== null) {
                 $user->forceFill(['hourly_cost' => $hourly])->save();
             }
+            if (array_key_exists('work_days', $account) || array_key_exists('capacity_hours', $account)) {
+                $user->forceFill(array_intersect_key($account, array_flip(['work_days', 'capacity_hours'])))->save();
+            }
             $e = Employee::create($profile + [
                 'user_id' => $user->id,
                 'employee_no' => NumberSequencer::next('employee'),
@@ -100,6 +103,9 @@ class Employees
             }
             $user = $e->user;
             $user->fill(array_intersect_key($account, array_flip(['name', 'email', 'phone'])));
+            if (array_key_exists('work_days', $account) || array_key_exists('capacity_hours', $account)) {
+                $user->forceFill(array_intersect_key($account, array_flip(['work_days', 'capacity_hours'])));
+            }
             if ($hourly !== false) {
                 $user->forceFill(['hourly_cost' => $hourly]);
             }

@@ -1,6 +1,6 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3';
-import { CalendarCheck, Palmtree, NotebookPen, IdCard, Award } from '@lucide/vue';
+import { CalendarCheck, Palmtree, NotebookPen, IdCard, Award, ShieldCheck } from '@lucide/vue';
 
 const page = usePage();
 const tabs = [
@@ -9,6 +9,7 @@ const tabs = [
     { label: 'سجل عملي', href: '/self/work-log', icon: NotebookPen },
     { label: 'تقييماتي', href: '/hr/reviews', icon: Award },
     { label: 'ملفي الوظيفي', href: '/hr/me', icon: IdCard },
+    { label: 'سياسة الخصوصية', href: '/privacy', icon: ShieldCheck },
 ];
 const active = (href) => page.url === href || page.url.startsWith(href + '?');
 </script>

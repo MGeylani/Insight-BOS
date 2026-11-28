@@ -52,11 +52,14 @@ class LeaveController extends Controller
                 'id' => $r->id, 'user_id' => $r->user_id, 'name' => $r->user?->name, 'type' => $r->type?->name, 'color' => $r->type?->color, 'pending' => $r->status === 'pending',
                 'start' => $r->starts_on->toDateString(), 'end' => $r->ends_on->toDateString(), 'half_day' => $r->half_day,
             ]),
-            'focus' => $focus ? ['id' => $focus->id, 'name' => $focus->name, 'balances' => Leaves::balances($focus, $year),
+            'focus' => $focus ? ['id' => $focus->id, 'name' => $focus->name,
+                'balances' => Leaves::balances($focus, $year === today()->year ? today() : \Illuminate\Support\Carbon::create($year, 12, 31)),
                 'allowances' => LeaveAllowance::where('user_id', $focus->id)->where('year', $year)->pluck('days', 'leave_type_id')] : null,
             'pending_count' => LeaveRequest::whereIn('user_id', $ids)->where('status', 'pending')->get()->filter(fn ($r) => Leaves::canDecide($user, $r))->count(),
             'types' => LeaveType::orderBy('sort')->get(),
             'kinds' => ['vacation' => 'إجازة', 'sick' => 'مرضية', 'other' => 'أخرى'],
+            'periods' => ['yearly' => 'سنوي', 'monthly' => 'شهري (لا يُرحَّل)'],
+            'units' => ['day' => 'أيام', 'hour' => 'ساعات'],
             'statuses' => SelfServiceController::statuses(),
             'can' => ['manage' => $user->permissionScope('hr.edit') === 'all'],
         ]);
@@ -109,7 +112,7 @@ class LeaveController extends Controller
         $data = $request->validate([
             'leave_type_id' => ['required', 'exists:leave_types,id'],
             'year' => ['required', 'integer', 'min:2020', 'max:2100'],
-            'days' => ['nullable', 'numeric', 'min:0', 'max:365'],
+            'days' => ['nullable', 'numeric', 'min:0', 'max:2000'],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
         $key = ['user_id' => $user->id, 'leave_type_id' => $data['leave_type_id'], 'year' => $data['year']];
@@ -133,7 +136,10 @@ class LeaveController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'kind' => ['required', Rule::in(['vacation', 'sick', 'other'])],
             'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
-            'days_per_year' => ['nullable', 'numeric', 'min:0', 'max:365'],
+            'days_per_year' => ['nullable', 'numeric', 'min:0', 'max:2000'],
+            'period' => ['required', Rule::in(['yearly', 'monthly'])],
+            'unit' => ['required', Rule::in(['day', 'hour'])],
+            'counts_lateness' => ['boolean'],
             'is_paid' => ['boolean'],
             'is_active' => ['boolean'],
         ]);

@@ -92,7 +92,9 @@ class HrAttendanceTest extends TestCase
         $this->assertFalse($days['2026-12-04']['work_day']); // Friday
         $this->assertFalse($days['2026-12-04']['absent']);
         $this->assertTrue($days['2026-12-06']['absent']); // Sunday, no record
-        $this->assertSame(['present' => 2, 'minutes' => 860, 'late' => 1, 'leave' => 1, 'absent' => 1], Attendance::totals($days));
+        $t = Attendance::totals($days);
+        $this->assertSame(['present' => 2, 'minutes' => 860, 'late' => 1, 'late_minutes' => 40, 'early_minutes' => 0, 'leave' => 1, 'absent' => 1],
+            array_intersect_key($t, array_flip(['present', 'minutes', 'late', 'late_minutes', 'early_minutes', 'leave', 'absent'])));
     }
 
     public function test_hr_corrects_sessions_within_scope(): void
@@ -113,7 +115,7 @@ class HrAttendanceTest extends TestCase
         $this->actingAs($hr)->delete("/hr/attendance/{$s->id}")->assertRedirect();
         $this->assertSame(0, AttendanceSession::count());
 
-        $this->actingAs($hr)->put('/hr/attendance-settings', ['work_start' => '08:30', 'late_grace' => 10, 'office_ips' => ['192.168.1.1']])->assertSessionHasNoErrors();
+        $this->actingAs($hr)->post('/hr/schedules', ['effective_from' => '2026-12-01', 'work_days' => [0, 1, 2, 3, 4], 'start_time' => '08:30', 'end_time' => '16:30', 'grace_minutes' => 10])->assertSessionHasNoErrors();
         $this->assertSame('08:30', Attendance::settings()['work_start']);
     }
 
@@ -168,7 +170,7 @@ class HrAttendanceTest extends TestCase
         $this->post("/hr/leave-allowances/{$u->id}", ['leave_type_id' => $this->annual->id, 'year' => 2026, 'days' => null]);
         $this->get("/hr/leaves?user={$u->id}&year=2026")->assertInertia(fn (Assert $p) => $p->where('focus.balances.0.allowance', 14));
 
-        $this->post('/hr/leave-types', ['name' => 'إجازة أمومة', 'kind' => 'other', 'color' => '#864690', 'days_per_year' => 60, 'is_paid' => true, 'is_active' => true])->assertSessionHasNoErrors();
+        $this->post('/hr/leave-types', ['name' => 'إجازة أمومة', 'kind' => 'other', 'period' => 'yearly', 'unit' => 'day', 'color' => '#864690', 'days_per_year' => 60, 'is_paid' => true, 'is_active' => true])->assertSessionHasNoErrors();
         $this->actingAs($u)->post('/hr/leave-types', ['name' => 'x', 'kind' => 'other', 'color' => '#000000'])->assertForbidden();
     }
 

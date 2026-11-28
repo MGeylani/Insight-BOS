@@ -18,6 +18,7 @@ const form = useForm({
     employment_type: e.employment_type ?? 'full_time', hire_date: e.hire_date ?? '', work_location: e.work_location ?? '',
     personal_email: e.personal_email ?? '', address: e.address ?? '', emergency_name: e.emergency_name ?? '', emergency_phone: e.emergency_phone ?? '',
     skills: e.skills ?? [], notes: e.notes ?? '',
+    own_days: e.own_days ?? false, work_days: e.work_days ?? [0, 1, 2, 3, 4], capacity_hours: e.capacity_hours ?? 8,
     ...(props.can.salary ? {
         pay_type: e.pay_type ?? 'monthly', base_salary: e.base_salary ?? '', allowances: e.allowances ?? '',
         pay_currency: e.pay_currency ?? 'USD', hourly_cost: e.hourly_cost ?? '',
@@ -63,6 +64,20 @@ function submit() {
                 <div v-if="!editing" class="mt-5 flex flex-wrap gap-6 border-t border-slate-100 pt-4">
                     <Toggle v-model="form.can_login" label="يدخل إلى النظام" />
                     <Toggle v-model="form.onboarding" label="إنشاء قائمة التهيئة" />
+                </div>
+            </div>
+
+            <div class="card p-6">
+                <h2 class="mb-1 font-semibold text-navy">الدوام</h2>
+                <p class="mb-4 text-xs text-slate-500">افتراضياً يتبع جدول الشركة (الموارد البشرية ← الإعدادات). فعّل الأيام الخاصة لدوام جزئي أو مختلف.</p>
+                <div class="flex flex-wrap items-center gap-6">
+                    <Toggle v-model="form.own_days" label="أيام دوام خاصة" />
+                    <Field label="ساعات العمل اليومية (لضغط العمل)" id="ch" :error="form.errors.capacity_hours"><input id="ch" v-model="form.capacity_hours" type="number" step="0.5" min="0" max="24" class="field-input w-28" /></Field>
+                </div>
+                <div v-if="form.own_days" class="mt-3 flex flex-wrap gap-2">
+                    <label v-for="(n, i) in ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']" :key="i" class="flex cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-sm" :class="form.work_days.includes(i) ? 'border-brand text-navy' : 'border-slate-200 text-slate-400'">
+                        <input v-model="form.work_days" type="checkbox" :value="i" class="hidden" />{{ n }}
+                    </label>
                 </div>
             </div>
 

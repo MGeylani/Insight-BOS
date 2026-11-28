@@ -29,6 +29,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'last_seen_at' => 'datetime',
+            'privacy_ack_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
             'is_super_admin' => 'boolean',
@@ -85,7 +86,7 @@ class User extends Authenticatable
     /** Working days (0 = Sunday … 6 = Saturday). @return list<int> */
     public function workDays(): array
     {
-        return $this->work_days ?: config('tasks.work_days');
+        return \App\Services\Hr\Schedule::workDays($this);
     }
 
     /** Seen in the last 5 minutes (any request). */

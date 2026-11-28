@@ -1,11 +1,12 @@
 <script setup>
 import { computed } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Users, Network, CalendarCheck, Palmtree, NotebookPen, Award } from '@lucide/vue';
+import { Users, Network, CalendarCheck, Palmtree, NotebookPen, Award, Settings2 } from '@lucide/vue';
 import { useAuth } from '@/lib/auth';
 
 const page = usePage();
-const { can } = useAuth();
+const { can, perms } = useAuth();
+const hrAll = computed(() => Boolean(perms.value['*']) || perms.value['hr.edit'] === 'all');
 const tabs = computed(() => [
     can('hr.view') && { label: 'الموظفون', href: '/hr/employees', icon: Users },
     can('hr.view') && { label: 'الحضور', href: '/hr/attendance', icon: CalendarCheck },
@@ -13,6 +14,7 @@ const tabs = computed(() => [
     can('hr.view') && { label: 'سجل العمل', href: '/hr/work-logs', icon: NotebookPen },
     can('hr.view') && { label: 'تقييم الأداء', href: '/hr/reviews', icon: Award },
     can('hr.view') && { label: 'الأقسام والفرق', href: '/hr/structure', icon: Network },
+    hrAll.value && { label: 'الإعدادات', href: '/hr/settings', icon: Settings2 },
 ].filter(Boolean));
 const active = (href) => page.url === href || page.url.startsWith(href + '/') || page.url.startsWith(href + '?');
 </script>

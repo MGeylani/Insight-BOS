@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { LogIn, LogOut } from '@lucide/vue';
+import { currentPosition } from '@/lib/geo';
 
 const page = usePage();
 const a = computed(() => page.props.attendance);
@@ -19,7 +20,11 @@ const total = computed(() => {
 });
 const err = computed(() => page.props.errors?.attendance);
 const busy = ref(false);
-const send = (url) => router.post(url, {}, { preserveScroll: true, preserveState: true, onStart: () => (busy.value = true), onFinish: () => (busy.value = false) });
+async function send(url) {
+    busy.value = true;
+    const geo = await currentPosition();
+    router.post(url, geo, { preserveScroll: true, preserveState: true, onFinish: () => (busy.value = false) });
+}
 </script>
 
 <template>

@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Hr;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceSession;
 use App\Models\Employee;
-use App\Models\Setting;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Hr\Attendance;
@@ -43,6 +42,7 @@ class AttendanceController extends Controller
             ] : null,
             'settings' => Attendance::settings(),
             'can' => ['settings' => $user->permissionScope('hr.edit') === 'all'],
+            'policy' => \App\Services\Hr\Schedule::policy(),
         ]);
     }
 
@@ -73,21 +73,17 @@ class AttendanceController extends Controller
         return back()->with('success', 'حُذفت الجلسة.');
     }
 
-    public function settings(Request $request): RedirectResponse
+    /** Save where a session was recorded as one of the person's work places (their home, a client's office…). */
+    public function savePlace(Request $request, AttendanceSession $session): RedirectResponse
     {
-        abort_unless($request->user()->permissionScope('hr.edit') === 'all', 403);
-        $data = $request->validate([
-            'work_start' => ['required', 'date_format:H:i'],
-            'late_grace' => ['required', 'integer', 'min:0', 'max:240'],
-            'office_ips' => ['array', 'max:20'],
-            'office_ips.*' => ['ip'],
-        ]);
-        Setting::put('hr.work_start', $data['work_start']);
-        Setting::put('hr.late_grace', (int) $data['late_grace']);
-        Setting::put('hr.office_ips', array_values(array_unique($data['office_ips'] ?? [])));
-        ActivityLogger::log('hr.attendance_settings', null, 'تعديل إعدادات الحضور', $data);
+        abort_unless($this->canEdit($request->user(), $session->user), 403);
+        $data = $request->validate(['which' => ['required', 'in:in,out'], 'name' => ['required', 'string', 'max:120'], 'radius_m' => ['nullable', 'integer', 'min:50', 'max:20000']]);
+        $p = $data['which'];
+        abort_if($session->{"{$p}_lat"} === null, 422, 'لا يوجد موقع لهذا التسجيل.');
+        \App\Models\WorkLocation::create(['name' => $data['name'], 'user_id' => $session->user_id, 'lat' => $session->{"{$p}_lat"}, 'lng' => $session->{"{$p}_lng"}, 'radius_m' => $data['radius_m'] ?? 300]);
+        ActivityLogger::log('hr.work_location_added', $session->user, "مكان عمل «{$data['name']}» لـ {$session->user?->name}");
 
-        return back()->with('success', 'حُفظت إعدادات الحضور.');
+        return back()->with('success', 'حُفظ مكان العمل؛ التسجيلات القادمة تُقارن به.');
     }
 
     private function canEdit(User $by, User $target): bool

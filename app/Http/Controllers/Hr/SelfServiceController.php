@@ -32,20 +32,21 @@ class SelfServiceController extends Controller
             'totals' => Attendance::totals($days),
             'open' => $open?->check_in_at->toIso8601String(),
             'today_minutes' => Attendance::todayMinutes($user),
+            'privacy_ack' => (bool) $user->privacy_ack_at,
             'settings' => Attendance::settings(),
         ]);
     }
 
     public function checkIn(Request $request): RedirectResponse|JsonResponse
     {
-        Attendance::checkIn($request->user(), $request->ip());
+        Attendance::checkIn($request->user(), $request->ip(), $request->only('lat', 'lng', 'accuracy'));
 
         return $request->wantsJson() ? response()->json(['ok' => true]) : back()->with('success', 'سُجّل حضورك. يوماً موفقاً!');
     }
 
     public function checkOut(Request $request): RedirectResponse|JsonResponse
     {
-        Attendance::checkOut($request->user(), $request->ip());
+        Attendance::checkOut($request->user(), $request->ip(), $request->only('lat', 'lng', 'accuracy'));
 
         return $request->wantsJson() ? response()->json(['ok' => true]) : back()->with('success', 'سُجّل انصرافك.');
     }
@@ -53,14 +54,16 @@ class SelfServiceController extends Controller
     public function leave(Request $request): Response
     {
         $user = $request->user();
-        $year = (int) ($request->query('year') ?: today()->year);
+        $on = self::month($request->query('month'));
+        $on = $on->isSameMonth(today()) ? today() : $on->endOfMonth();
 
         return Inertia::render('self/Leave', [
-            'year' => $year,
-            'balances' => Leaves::balances($user, $year),
+            'month' => $on->format('Y-m'),
+            'balances' => Leaves::balances($user, $on),
             'requests' => LeaveRequest::with(['type:id,name,color', 'decider:id,name'])->where('user_id', $user->id)->latest('starts_on')->limit(100)->get()
                 ->map(fn (LeaveRequest $r) => self::row($r) + ['can_cancel' => $r->status === 'pending' || ($r->status === 'approved' && $r->starts_on->gt(today()))]),
-            'types' => LeaveType::where('is_active', true)->orderBy('sort')->get(['id', 'name', 'color', 'days_per_year']),
+            'types' => LeaveType::where('is_active', true)->orderBy('sort')->get(['id', 'name', 'color', 'days_per_year', 'period', 'unit']),
+            'privacy_ack' => (bool) $user->privacy_ack_at,
             'statuses' => self::statuses(),
         ]);
     }
@@ -70,8 +73,10 @@ class SelfServiceController extends Controller
         $data = $request->validate([
             'leave_type_id' => ['required', 'exists:leave_types,id'],
             'starts_on' => ['required', 'date'],
-            'ends_on' => ['required', 'date'],
+            'ends_on' => ['nullable', 'date'],
             'half_day' => ['boolean'],
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'end_time' => ['nullable', 'date_format:H:i'],
             'reason' => ['nullable', 'string', 'max:1000'],
         ]);
         Leaves::request($request->user(), $data, $request->user());
@@ -113,7 +118,7 @@ class SelfServiceController extends Controller
     public static function row(LeaveRequest $r): array
     {
         return [
-            ...$r->only('id', 'user_id', 'half_day', 'days', 'reason', 'status', 'decision_note'),
+            ...$r->only('id', 'user_id', 'half_day', 'days', 'minutes', 'start_time', 'end_time', 'reason', 'status', 'decision_note'),
             'starts_on' => $r->starts_on->toDateString(), 'ends_on' => $r->ends_on->toDateString(),
             'type' => $r->type?->name, 'color' => $r->type?->color, 'decider' => $r->decider?->name,
             'decided_at' => $r->decided_at?->toIso8601String(), 'created_at' => $r->created_at?->toIso8601String(),
