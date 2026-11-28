@@ -4,6 +4,7 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { LogOut, Menu, X, UserCog, TriangleAlert, CircleCheck, PanelRightClose, PanelRightOpen } from '@lucide/vue';
 import NotificationBell from '@/components/NotificationBell.vue';
 import TimerPill from '@/components/TimerPill.vue';
+import AttendancePill from '@/components/AttendancePill.vue';
 import { navigation } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth';
 import { initials } from '@/lib/format';
@@ -33,7 +34,7 @@ const hideTip = () => (tip.value = null);
 
 const sections = computed(() =>
     navigation
-        .map((s) => ({ ...s, items: s.items.filter((i) => (user.value?.is_guest ? i.guest : (!i.perm || can(i.perm)) && !(i.unless && can(i.unless)))) }))
+        .map((s) => ({ ...s, items: s.items.filter((i) => (user.value?.is_guest ? i.guest : (!i.perm || (Array.isArray(i.perm) ? i.perm.some(can) : can(i.perm))) && !(i.unless && can(i.unless)))) }))
         .filter((s) => s.items.length),
 );
 
@@ -112,8 +113,9 @@ const logout = () => router.post('/logout');
                     <component :is="collapsed ? PanelRightOpen : PanelRightClose" class="size-5" />
                 </button>
                 <img src="/images/logo.svg" alt="Insight Media" class="h-7 lg:hidden" />
-                <TimerPill class="ms-auto" />
-                <NotificationBell :class="page.props.timer ? '' : 'ms-auto'" />
+                <AttendancePill class="ms-auto" />
+                <TimerPill />
+                <NotificationBell :class="page.props.timer || page.props.attendance ? '' : 'ms-auto'" />
                 <div class="relative">
                     <button class="flex items-center gap-3 rounded-xl py-1.5 ps-1.5 pe-3 hover:bg-slate-100" @click="menuOpen = !menuOpen">
                         <span class="flex size-9 items-center justify-center rounded-full bg-navy text-sm font-semibold text-white">{{ initials(user?.name) }}</span>

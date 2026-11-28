@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             RoleTemplateSeeder::class,
             TaskSeeder::class,
             ExpenseCategorySeeder::class,
+            LeaveTypeSeeder::class,
             AdminUserSeeder::class,
         ]);
     }

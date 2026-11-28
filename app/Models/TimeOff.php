@@ -9,7 +9,7 @@ class TimeOff extends Model
 {
     protected $table = 'time_off';
 
-    protected $fillable = ['user_id', 'starts_on', 'ends_on', 'type', 'note', 'created_by'];
+    protected $fillable = ['user_id', 'leave_request_id', 'starts_on', 'ends_on', 'type', 'note', 'created_by'];
 
     protected function casts(): array
     {

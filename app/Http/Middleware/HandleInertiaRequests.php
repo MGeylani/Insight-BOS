@@ -48,6 +48,15 @@ class HandleInertiaRequests extends Middleware
                     'task' => $task ? ['id' => $task->id, 'code' => $task->code(), 'title' => $task->title] : null,
                 ] : null;
             },
+            // Today's attendance for the header button (staff only).
+            'attendance' => function () use ($user) {
+                if (! $user || $user->is_guest) {
+                    return null;
+                }
+                $open = \App\Services\Hr\Attendance::open($user);
+
+                return ['open' => $open?->check_in_at->toIso8601String(), 'today_minutes' => \App\Services\Hr\Attendance::todayMinutes($user)];
+            },
             // Teams, so people pickers can add a whole team at once.
             'teams' => fn () => $user && ! $user->is_guest
                 ? \App\Models\Team::with('members:id')->orderBy('name')->get(['id', 'name', 'leader_id'])

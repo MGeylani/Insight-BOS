@@ -51,7 +51,7 @@ watch(f, () => {
                         <tr v-for="e in employees" :key="e.id" class="cursor-pointer" @click="router.visit(`/hr/employees/${e.id}`)">
                             <td>
                                 <div class="flex items-center gap-3">
-                                    <Avatar :name="e.name" size="size-8 text-xs" />
+                                    <span class="relative"><Avatar :name="e.name" size="size-8 text-xs" /><span v-if="e.online" class="absolute -bottom-0.5 -end-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-white" title="متصل الآن" /></span>
                                     <div><p class="font-medium text-navy">{{ e.name }}</p><p class="text-xs text-slate-500"><span class="num">{{ e.employee_no }}</span><span v-if="e.teams.length"> · {{ e.teams.join('، ') }}</span></p></div>
                                 </div>
                             </td>

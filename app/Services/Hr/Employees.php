@@ -27,6 +27,27 @@ class Employees
     }
 
     /**
+     * Current staff whose HR record $user may see through any of the given permissions (own / assigned / all).
+     *
+     * @param  list<string>  $perms
+     * @return \Illuminate\Support\Collection<int, User>
+     */
+    public static function visibleUsers(User $user, array $perms = ['hr.view']): \Illuminate\Support\Collection
+    {
+        self::syncMissing();
+        $ids = collect();
+        foreach ($perms as $perm) {
+            if ($user->permissionScope($perm)) {
+                $ids = $ids->merge(Employee::query()->visibleTo($user, $perm)->pluck('user_id'));
+            }
+        }
+
+        return User::whereIn('id', $ids->unique())->where('is_guest', false)
+            ->whereIn('id', Employee::where('status', '!=', 'left')->select('user_id'))
+            ->orderBy('name')->get(['id', 'name', 'capacity_hours', 'work_days', 'last_seen_at']);
+    }
+
+    /**
      * New person: a user account (no permissions; login only if $canLogin) plus the HR record.
      *
      * @param  array{name: string, email: string, phone?: ?string}  $account

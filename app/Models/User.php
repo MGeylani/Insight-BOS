@@ -28,6 +28,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'last_seen_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
             'is_super_admin' => 'boolean',
@@ -85,6 +86,12 @@ class User extends Authenticatable
     public function workDays(): array
     {
         return $this->work_days ?: config('tasks.work_days');
+    }
+
+    /** Seen in the last 5 minutes (any request). */
+    public function isOnline(): bool
+    {
+        return $this->last_seen_at !== null && $this->last_seen_at->gt(now()->subMinutes(5));
     }
 
     public function permissionScope(string $permission): ?string

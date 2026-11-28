@@ -28,7 +28,7 @@ class EmployeeController extends Controller
         $status = $f['status'] ?? 'current';
 
         $rows = Employee::query()->visibleTo($user)
-            ->with(['user:id,name,email,phone,is_active,last_login_at', 'department:id,name', 'manager:id,name'])
+            ->with(['user:id,name,email,phone,is_active,last_login_at,last_seen_at', 'department:id,name', 'manager:id,name'])
             ->whereHas('user', fn ($q) => $q->where('is_guest', false))
             ->when($f['search'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q->whereHas('user', fn ($u) => $u->where('name', 'like', "%$s%")->orWhere('email', 'like', "%$s%"))
                 ->orWhere('job_title', 'like', "%$s%")->orWhere('employee_no', 'like', "%$s%")))
@@ -45,7 +45,7 @@ class EmployeeController extends Controller
             'employees' => $rows->map(fn (Employee $e) => [
                 ...$e->only('id', 'employee_no', 'job_title', 'employment_type', 'status', 'work_location'),
                 'hire_date' => $e->hire_date?->toDateString(),
-                'name' => $e->user?->name, 'email' => $e->user?->email, 'phone' => $e->user?->phone,
+                'name' => $e->user?->name, 'email' => $e->user?->email, 'phone' => $e->user?->phone, 'online' => (bool) $e->user?->isOnline(),
                 'department' => $e->department?->name, 'manager' => $e->manager?->name,
                 'teams' => $teams->filter(fn (Team $t) => $t->leader_id === $e->user_id || $t->members->contains('id', $e->user_id))->pluck('name')->values(),
             ]),
