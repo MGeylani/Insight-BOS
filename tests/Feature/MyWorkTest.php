@@ -125,6 +125,23 @@ class MyWorkTest extends TestCase
         $this->assertArrayNotHasKey('hourly_cost', $target->fresh()->toArray());
     }
 
+    public function test_bell_poll_sends_due_reminders_without_cron(): void
+    {
+        $this->post('/reminders', ['remind_at' => now()->addMinutes(5)->format('Y-m-d H:i'), 'note' => 'اجتماع'])->assertSessionHasNoErrors();
+        $since = now()->toIso8601String();
+        $this->getJson('/notifications/poll?after='.urlencode($since))->assertOk()->assertJson(['unread' => 0])->assertJsonCount(0, 'fresh');
+
+        $this->travel(6)->minutes();
+        \Illuminate\Support\Facades\Cache::flush(); // the sweep runs at most once a minute
+        $this->getJson('/notifications/poll?after='.urlencode($since))->assertOk()->assertJson(['unread' => 1])
+            ->assertJsonPath('fresh.0.data.kind', 'task.reminder');
+        // Not sent twice, by the poll or by the scheduler.
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->getJson('/notifications/poll')->assertJson(['unread' => 1]);
+        $this->artisan('tasks:reminders')->assertSuccessful();
+        $this->assertSame(1, $this->u->notifications()->count());
+    }
+
     public function test_reminders_and_morning_digest(): void
     {
         $t = Tasks::create($this->list, ['title' => 'متابعة المطبعة', 'due_date' => today()->toDateString()], $this->u);

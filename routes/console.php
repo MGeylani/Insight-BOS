@@ -10,18 +10,7 @@ Artisan::command('inspire', function () {
 // Sends due CRM activity reminders to the responsible person (in-app notification).
 // The server needs a cron entry: * * * * * php artisan schedule:run
 Artisan::command('crm:reminders', function () {
-    $sent = 0;
-    \App\Models\CrmActivity::dueReminders()->with('user')->chunkById(100, function ($rows) use (&$sent) {
-        foreach ($rows as $activity) {
-            $recipient = $activity->user ?? $activity->creator;
-            if ($recipient && $recipient->is_active) {
-                $recipient->notify(new \App\Notifications\ActivityReminder($activity));
-                $sent++;
-            }
-            $activity->forceFill(['reminded_at' => now()])->saveQuietly();
-        }
-    });
-    $this->info("Sent $sent reminder(s).");
+    $this->info('Sent '.\App\Services\DueReminders::crm().' reminder(s).');
 })->purpose('Send due CRM activity reminders');
 
 \Illuminate\Support\Facades\Schedule::command('crm:reminders')->everyFiveMinutes()->withoutOverlapping();
@@ -36,24 +25,7 @@ Artisan::command('storage:retry', function () {
 
 // Personal task reminders ("remind me at …") become in-app notifications.
 Artisan::command('tasks:reminders', function () {
-    $sent = 0;
-    \App\Models\Reminder::due()->with(['user', 'task'])->chunkById(100, function ($rows) use (&$sent) {
-        foreach ($rows as $r) {
-            if ($r->user && $r->user->is_active) {
-                $task = $r->task && ! $r->task->trashed() ? $r->task : null;
-                $r->user->notify(new \App\Notifications\TaskNotification([
-                    'kind' => 'task.reminder',
-                    'title' => 'تذكير: '.($r->note ?: ($task ? $task->code().' · '.$task->title : 'تذكير')),
-                    'body' => $task && $r->note ? $task->code().' · '.$task->title : null,
-                    'task_id' => $task?->id,
-                    'url' => $task ? "/tasks/{$task->id}" : '/my-work',
-                ]));
-                $sent++;
-            }
-            $r->forceFill(['sent_at' => now()])->saveQuietly();
-        }
-    });
-    $this->info("Sent $sent reminder(s).");
+    $this->info('Sent '.\App\Services\DueReminders::tasks().' reminder(s).');
 })->purpose('Send due task reminders');
 
 \Illuminate\Support\Facades\Schedule::command('tasks:reminders')->everyMinute()->withoutOverlapping();
