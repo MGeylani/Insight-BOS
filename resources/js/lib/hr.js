@@ -24,3 +24,6 @@ export const thisMonth = () => new Date().toISOString().slice(0, 7);
 export const reviewTone = { draft: 'amber', shared: 'sky', acknowledged: 'green' };
 export const reviewLabels = { draft: 'قيد الإعداد', shared: 'شوركت مع الموظف', acknowledged: 'اطّلع عليها' };
 export const ratingLabels = { 1: 'دون المتوقع', 2: 'يحتاج تحسيناً', 3: 'يلبّي التوقعات', 4: 'يفوق التوقعات', 5: 'استثنائي' };
+
+export const assetTone = { available: 'green', assigned: 'navy', maintenance: 'amber', disposed: 'slate' };
+export const conditionTone = { new: 'sky', good: 'green', fair: 'amber', damaged: 'red' };

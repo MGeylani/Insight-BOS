@@ -36,6 +36,7 @@ class Attachments
         'invoice' => [\App\Models\Invoice::class, 'finance'],
         'expense' => [\App\Models\Expense::class, 'finance'],
         'employee' => [\App\Models\Employee::class, 'hr'],
+        'asset' => [\App\Models\Asset::class, 'assets'],
     ];
 
     private const TEMP_DIR = 'attachment-uploads';
