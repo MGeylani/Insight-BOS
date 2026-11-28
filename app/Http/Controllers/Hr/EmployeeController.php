@@ -108,7 +108,7 @@ class EmployeeController extends Controller
                 'user' => [
                     ...$u->only('id', 'name', 'email', 'phone', 'is_active', 'is_super_admin'),
                     'last_login_at' => $u->last_login_at?->toIso8601String(),
-                    'capacity_hours' => $u->capacity_hours, 'work_days' => $u->workDays(),
+                    'capacity_hours' => $u->capacity_hours, 'work_days' => $u->workDays(), 'own_days' => (bool) $u->work_days,
                 ],
                 'teams' => Team::where('leader_id', $u->id)->orWhereHas('members', fn ($q) => $q->where('users.id', $u->id))->get(['id', 'name', 'leader_id'])
                     ->map(fn (Team $t) => ['id' => $t->id, 'name' => $t->name, 'leader' => $t->leader_id === $u->id]),
@@ -121,6 +121,7 @@ class EmployeeController extends Controller
                 ] : null,
                 'month_minutes' => (int) (clone $month)->sum('minutes'),
                 'assets' => \App\Services\Assets\Assets::heldBy($u->id),
+                'locations' => \App\Models\WorkLocation::where('user_id', $u->id)->orderBy('name')->get(['id', 'name', 'lat', 'lng', 'radius_m']),
                 'open_tasks' => \App\Models\Task::whereNull('completed_at')->whereHas('assignees', fn ($q) => $q->where('users.id', $u->id))->count(),
             ],
             'checklists' => $employee->checklists->sortByDesc('id')->values()->map(fn (HrChecklist $c) => [
@@ -157,6 +158,7 @@ class EmployeeController extends Controller
                 'skills' => $employee->skills ?? [],
                 'hire_date' => $employee->hire_date?->toDateString(),
                 'name' => $employee->user->name, 'email' => $employee->user->email, 'phone' => $employee->user->phone,
+                'own_days' => (bool) $employee->user->work_days, 'work_days' => $employee->user->workDays(), 'capacity_hours' => $employee->user->capacity_hours,
                 ...($salary ? [
                     'pay_type' => $employee->pay_type, 'base_salary' => $employee->base_salary, 'allowances' => $employee->allowances,
                     'pay_currency' => $employee->pay_currency, 'hourly_cost' => $employee->user->hourly_cost,
@@ -247,6 +249,10 @@ class EmployeeController extends Controller
             'allowances' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'pay_currency' => ['nullable', 'exists:currencies,code'],
             'hourly_cost' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'own_days' => ['boolean'],
+            'work_days' => ['array', 'max:7'],
+            'work_days.*' => ['integer', 'between:0,6'],
+            'capacity_hours' => ['nullable', 'numeric', 'min:0', 'max:24'],
         ]);
         $profile = array_intersect_key($d, array_flip(['job_title', 'department_id', 'manager_id', 'employment_type', 'hire_date', 'work_location',
             'personal_email', 'address', 'emergency_name', 'emergency_phone', 'notes', 'base_salary', 'allowances', 'hourly_cost']));
@@ -261,7 +267,10 @@ class EmployeeController extends Controller
         }
 
         return [
-            'account' => ['name' => $d['name'], 'email' => $d['email'], 'phone' => $d['phone'] ?? null],
+            'account' => ['name' => $d['name'], 'email' => $d['email'], 'phone' => $d['phone'] ?? null]
+                // Own working days only when ticked; otherwise the company schedule applies.
+                + ($request->has('own_days') ? ['work_days' => ($d['own_days'] ?? false) && ! empty($d['work_days']) ? array_values(array_unique(array_map('intval', $d['work_days']))) : null] : [])
+                + (isset($d['capacity_hours']) ? ['capacity_hours' => (float) $d['capacity_hours']] : []),
             'profile' => $profile,
             'can_login' => (bool) ($d['can_login'] ?? true),
             'onboarding' => (bool) ($d['onboarding'] ?? false),

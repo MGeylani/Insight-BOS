@@ -50,11 +50,12 @@ class Workload
             }
             $cells = [];
             foreach ($days as $day) {
-                $dow = Carbon::parse($day)->dayOfWeek;
+                // Working days follow the person's days or the company schedule of that date; public holidays have no capacity.
+                $holiday = \App\Services\Hr\Schedule::holiday($day);
                 $cells[$day] = [
                     'hours' => 0.0, 'tasks' => [],
-                    'capacity' => isset($offDays[$day]) || ! in_array($dow, $workDays, true) ? 0.0 : (float) $u->capacity_hours,
-                    'off' => $offDays[$day] ?? null,
+                    'capacity' => isset($offDays[$day]) || ! \App\Services\Hr\Schedule::isWorkDay($u, $day) ? 0.0 : (float) $u->capacity_hours,
+                    'off' => $offDays[$day] ?? ($holiday ? 'holiday' : null),
                 ];
             }
             $rows = [];
@@ -85,7 +86,7 @@ class Workload
             unset($c);
             $cap = array_sum(array_column($cells, 'capacity'));
             $people[] = [
-                'id' => $u->id, 'name' => $u->name, 'capacity_hours' => (float) $u->capacity_hours, 'work_days' => $workDays,
+                'id' => $u->id, 'name' => $u->name, 'capacity_hours' => (float) $u->capacity_hours, 'work_days' => $u->workDays(),
                 'cells' => $cells, 'tasks' => array_values($rows), 'total' => round($total, 2), 'capacity' => round($cap, 2),
                 'over' => $total > $cap + 0.01,
             ];

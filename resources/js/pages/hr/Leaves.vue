@@ -15,7 +15,7 @@ import { leaveTone, shiftMonth } from '@/lib/hr';
 
 const props = defineProps({
     status: String, month: String, year: Number, people: Array, requests: Array, calendar: Array, focus: Object,
-    pending_count: Number, types: Array, kinds: Object, statuses: Object, can: Object,
+    pending_count: Number, types: Array, kinds: Object, periods: Object, units: Object, statuses: Object, can: Object,
 });
 const keep = { preserveScroll: true, preserveState: true };
 const visit = (p) => router.get('/hr/leaves', { status: props.status, month: props.month, user: props.focus?.id, year: props.year, ...p }, { preserveScroll: true });
@@ -39,10 +39,11 @@ const reject = () => rej.post(`/hr/leaves/${rejecting.value.id}/reject`, { ...ke
 const cancel = (r) => confirm(`إلغاء إجازة ${r.name} المعتمدة؟`) && router.post(`/hr/leaves/${r.id}/cancel`, {}, keep);
 
 const typesOpen = ref(false);
-const typeForm = useForm({ id: null, name: '', kind: 'vacation', color: '#0082F6', days_per_year: '', is_paid: true, is_active: true });
+const blankType = { id: null, name: '', kind: 'vacation', period: 'yearly', unit: 'day', color: '#0082F6', days_per_year: '', counts_lateness: false, is_paid: true, is_active: true };
+const typeForm = useForm({ ...blankType });
 const editType = (t = null) => {
     typeForm.clearErrors();
-    Object.assign(typeForm, t ? { ...t, days_per_year: t.days_per_year ?? '' } : { id: null, name: '', kind: 'vacation', color: '#0082F6', days_per_year: '', is_paid: true, is_active: true });
+    Object.assign(typeForm, t ? { ...blankType, ...t, days_per_year: t.days_per_year ?? '' } : { ...blankType });
 };
 const saveType = () => {
     typeForm.transform((d) => ({ ...d, days_per_year: d.days_per_year === '' ? null : d.days_per_year }));
@@ -103,8 +104,8 @@ const setAllowance = (b) => {
                             <tr v-for="r in requests" :key="r.id">
                                 <td class="font-medium">{{ r.name }}<p v-if="r.reason" class="text-xs font-normal text-slate-500">{{ r.reason }}</p></td>
                                 <td><span class="me-1 inline-block size-2 rounded-full" :style="{ background: r.color }" />{{ r.type }}</td>
-                                <td class="num whitespace-nowrap text-sm">{{ r.starts_on }}<template v-if="r.ends_on !== r.starts_on"> → {{ r.ends_on }}</template></td>
-                                <td class="num">{{ r.days }}</td>
+                                <td class="num whitespace-nowrap text-sm">{{ r.starts_on }}<template v-if="r.minutes"> {{ r.start_time }}–{{ r.end_time }}</template><template v-else-if="r.ends_on !== r.starts_on"> → {{ r.ends_on }}</template></td>
+                                <td class="num">{{ r.minutes ? +(r.minutes / 60).toFixed(2) + ' س' : r.days }}</td>
                                 <td><Badge :tone="leaveTone[r.status]">{{ statuses[r.status] }}</Badge><p v-if="r.decision_note" class="mt-0.5 max-w-48 text-xs text-slate-500">{{ r.decision_note }}</p></td>
                                 <td class="whitespace-nowrap">
                                     <template v-if="r.can_decide">
@@ -129,7 +130,7 @@ const setAllowance = (b) => {
                     <li v-for="b in focus.balances" :key="b.type_id" class="flex items-center gap-3 text-sm">
                         <span class="size-2.5 rounded-full" :style="{ background: b.color }" />
                         <span class="flex-1">{{ b.name }}</span>
-                        <span class="num text-xs text-slate-500">{{ b.used }}{{ b.pending ? ` + ${b.pending}` : '' }} / {{ b.allowance ?? '∞' }}</span>
+                        <span class="num text-xs text-slate-500">{{ b.used }}{{ b.pending ? ` + ${b.pending}` : '' }} / {{ b.allowance ?? '∞' }} {{ b.unit === 'hour' ? 'س' : 'ي' }}{{ b.period === 'monthly' ? ' · ' + b.window : '' }}</span>
                         <span class="num w-10 text-end font-semibold">{{ b.remaining ?? '∞' }}</span>
                         <button v-if="can.manage" type="button" class="text-slate-400 hover:text-brand" title="تعديل رصيد هذه السنة" @click="setAllowance(b)"><Pencil class="size-3.5" /></button>
                     </li>
@@ -147,17 +148,19 @@ const setAllowance = (b) => {
             <ul class="mb-4 divide-y divide-slate-100 rounded-xl border border-slate-200">
                 <li v-for="t in types" :key="t.id" class="flex items-center gap-3 px-3 py-2 text-sm" :class="!t.is_active ? 'opacity-50' : ''">
                     <span class="size-3 rounded-full" :style="{ background: t.color }" />
-                    <span class="flex-1">{{ t.name }} <span class="text-xs text-slate-500">· {{ kinds[t.kind] }}{{ t.is_paid ? '' : ' · بدون أجر' }}</span></span>
-                    <span class="num text-xs text-slate-500">{{ t.days_per_year ?? '∞' }} يوم/سنة</span>
+                    <span class="flex-1">{{ t.name }} <span class="text-xs text-slate-500">· {{ kinds[t.kind] }}{{ t.is_paid ? '' : ' · بدون أجر' }}{{ t.counts_lateness ? ' · يُخصم منه التأخير' : '' }}</span></span>
+                    <span class="num text-xs text-slate-500">{{ t.days_per_year ?? '∞' }} {{ t.unit === 'hour' ? 'ساعة' : 'يوم' }}/{{ t.period === 'monthly' ? 'شهر' : 'سنة' }}</span>
                     <button type="button" class="text-slate-400 hover:text-brand" @click="editType(t)"><Pencil class="size-3.5" /></button>
                 </li>
             </ul>
             <div class="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
                 <Field label="الاسم" id="tn" :error="typeForm.errors.name"><input id="tn" v-model="typeForm.name" class="field-input" /></Field>
                 <Field label="الفئة" id="tk"><select id="tk" v-model="typeForm.kind" class="field-input"><option v-for="(l, k) in kinds" :key="k" :value="k">{{ l }}</option></select></Field>
-                <Field label="الأيام في السنة" id="td" hint="فارغ = بلا حد"><input id="td" v-model="typeForm.days_per_year" type="number" step="0.5" min="0" class="field-input" /></Field>
+                <Field label="الاحتساب" id="tp"><select id="tp" v-model="typeForm.period" class="field-input"><option v-for="(l, k) in periods" :key="k" :value="k">{{ l }}</option></select></Field>
+                <Field label="الوحدة" id="tu"><select id="tu" v-model="typeForm.unit" class="field-input"><option v-for="(l, k) in units" :key="k" :value="k">{{ l }}</option></select></Field>
+                <Field :label="`الرصيد لكل ${typeForm.period === 'monthly' ? 'شهر' : 'سنة'} (${typeForm.unit === 'hour' ? 'ساعات' : 'أيام'})`" id="td" hint="فارغ = بلا حد"><input id="td" v-model="typeForm.days_per_year" type="number" step="0.5" min="0" class="field-input" /></Field>
                 <Field label="اللون" id="tc"><input id="tc" v-model="typeForm.color" type="color" class="field-input h-10 p-1" /></Field>
-                <div class="flex gap-6 sm:col-span-2"><Toggle v-model="typeForm.is_paid" label="مدفوعة" /><Toggle v-model="typeForm.is_active" label="مفعّلة" /></div>
+                <div class="flex flex-wrap gap-6 sm:col-span-2"><Toggle v-model="typeForm.is_paid" label="مدفوعة" /><Toggle v-model="typeForm.is_active" label="مفعّلة" /><Toggle v-if="typeForm.period === 'monthly'" v-model="typeForm.counts_lateness" label="يُخصم منه التأخير (إن فُعّل في الإعدادات)" /></div>
             </div>
             <template #footer>
                 <Btn v-if="typeForm.id" variant="ghost" @click="editType()"><Plus class="size-4" /> نوع جديد</Btn>

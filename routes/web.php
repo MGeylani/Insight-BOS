@@ -60,7 +60,9 @@ use App\Http\Controllers\Assets\AssetController;
 use App\Http\Controllers\Assets\AssetOpsController;
 use App\Http\Controllers\Hr\AttendanceController;
 use App\Http\Controllers\Hr\EmployeeController;
+use App\Http\Controllers\Hr\HrSettingsController;
 use App\Http\Controllers\Hr\LeaveController;
+use App\Http\Controllers\Hr\PrivacyController;
 use App\Http\Controllers\Hr\ReviewController;
 use App\Http\Controllers\Hr\SelfServiceController;
 use App\Http\Controllers\Hr\WorkLogController;
@@ -423,6 +425,8 @@ Route::middleware('auth')->group(function () {
         Route::get('work-log', [SelfServiceController::class, 'workLog'])->name('work-log');
         Route::post('work-log', [SelfServiceController::class, 'saveWorkLog'])->name('work-log.save');
     });
+    Route::get('privacy', [PrivacyController::class, 'show'])->name('privacy');
+    Route::post('privacy/ack', [PrivacyController::class, 'acknowledge'])->name('privacy.ack');
     Route::post('attendance/check-in', [SelfServiceController::class, 'checkIn'])->name('attendance.check-in');
     Route::post('attendance/check-out', [SelfServiceController::class, 'checkOut'])->name('attendance.check-out');
 
@@ -478,7 +482,16 @@ Route::middleware('auth')->group(function () {
             Route::post('attendance', [AttendanceController::class, 'store'])->name('attendance.store');
             Route::put('attendance/{session}', [AttendanceController::class, 'update'])->name('attendance.update');
             Route::delete('attendance/{session}', [AttendanceController::class, 'destroy'])->name('attendance.destroy');
-            Route::put('attendance-settings', [AttendanceController::class, 'settings'])->name('attendance.settings');
+            Route::post('attendance/{session}/place', [AttendanceController::class, 'savePlace'])->name('attendance.place');
+            Route::get('settings', [HrSettingsController::class, 'index'])->name('settings');
+            Route::post('schedules', [HrSettingsController::class, 'storeSchedule'])->name('schedules.store');
+            Route::delete('schedules/{schedule}', [HrSettingsController::class, 'destroySchedule'])->name('schedules.destroy');
+            Route::post('holidays', [HrSettingsController::class, 'storeHoliday'])->name('holidays.store');
+            Route::delete('holidays/{holiday}', [HrSettingsController::class, 'destroyHoliday'])->name('holidays.destroy');
+            Route::put('policy', [HrSettingsController::class, 'updatePolicy'])->name('policy.update');
+            Route::post('locations', [HrSettingsController::class, 'storeLocation'])->name('locations.store');
+            Route::delete('locations/{location}', [HrSettingsController::class, 'destroyLocation'])->name('locations.destroy');
+            Route::put('privacy', [HrSettingsController::class, 'updatePrivacy'])->name('privacy.update');
             Route::post('leave-types', [LeaveController::class, 'storeType'])->name('leave-types.store');
             Route::put('leave-types/{type}', [LeaveController::class, 'updateType'])->name('leave-types.update');
             Route::post('leave-allowances/{user}', [LeaveController::class, 'allowance'])->name('leave-allowances.store');

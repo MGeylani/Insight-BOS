@@ -27,6 +27,8 @@ class WorkloadTest extends TestCase
         parent::setUp();
         $this->seed([CurrencySeeder::class, NumberSequenceSeeder::class, TaskSeeder::class]);
         $this->travelTo(Carbon::parse('2026-12-07 10:00')); // Monday; the week runs Sat 5 → Fri 11
+        // These tests were written for a Monday–Friday company week.
+        \App\Models\WorkSchedule::query()->update(['work_days' => json_encode([1, 2, 3, 4, 5])]);
     }
 
     public function test_hours_against_capacity_with_time_off(): void

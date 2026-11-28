@@ -8,11 +8,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class LeaveRequest extends Model
 {
-    protected $fillable = ['user_id', 'leave_type_id', 'starts_on', 'ends_on', 'half_day', 'days', 'reason', 'status', 'decided_by', 'decided_at', 'decision_note', 'created_by'];
+    protected $fillable = ['user_id', 'leave_type_id', 'starts_on', 'ends_on', 'half_day', 'start_time', 'end_time', 'days', 'minutes', 'reason', 'status', 'decided_by', 'decided_at', 'decision_note', 'created_by'];
 
     protected function casts(): array
     {
-        return ['starts_on' => 'date', 'ends_on' => 'date', 'half_day' => 'boolean', 'days' => 'float', 'decided_at' => 'datetime'];
+        return ['starts_on' => 'date', 'ends_on' => 'date', 'half_day' => 'boolean', 'days' => 'float', 'minutes' => 'integer', 'decided_at' => 'datetime'];
     }
 
     public function user(): BelongsTo
