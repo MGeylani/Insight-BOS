@@ -1,12 +1,13 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3';
-import { CalendarCheck, Palmtree, NotebookPen, IdCard } from '@lucide/vue';
+import { CalendarCheck, Palmtree, NotebookPen, IdCard, Award } from '@lucide/vue';
 
 const page = usePage();
 const tabs = [
     { label: 'حضوري', href: '/self/attendance', icon: CalendarCheck },
     { label: 'إجازاتي', href: '/self/leave', icon: Palmtree },
     { label: 'سجل عملي', href: '/self/work-log', icon: NotebookPen },
+    { label: 'تقييماتي', href: '/hr/reviews', icon: Award },
     { label: 'ملفي الوظيفي', href: '/hr/me', icon: IdCard },
 ];
 const active = (href) => page.url === href || page.url.startsWith(href + '?');
