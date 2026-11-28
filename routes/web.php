@@ -56,7 +56,11 @@ use App\Http\Controllers\Finance\ReimbursementController;
 use App\Http\Controllers\Finance\BudgetController;
 use App\Http\Controllers\Finance\FinanceReportController;
 use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
+use App\Http\Controllers\Hr\AttendanceController;
 use App\Http\Controllers\Hr\EmployeeController;
+use App\Http\Controllers\Hr\LeaveController;
+use App\Http\Controllers\Hr\SelfServiceController;
+use App\Http\Controllers\Hr\WorkLogController;
 use App\Http\Controllers\Hr\StructureController;
 use Illuminate\Support\Facades\Route;
 
@@ -407,14 +411,34 @@ Route::middleware('auth')->group(function () {
         });
     });
 
+    // Self-service for every staff member: attendance, leave, daily work log.
+    Route::prefix('self')->name('self.')->group(function () {
+        Route::get('attendance', [SelfServiceController::class, 'attendance'])->name('attendance');
+        Route::get('leave', [SelfServiceController::class, 'leave'])->name('leave');
+        Route::post('leave', [SelfServiceController::class, 'storeLeave'])->name('leave.store');
+        Route::post('leave/{leave}/cancel', [SelfServiceController::class, 'cancelLeave'])->name('leave.cancel');
+        Route::get('work-log', [SelfServiceController::class, 'workLog'])->name('work-log');
+        Route::post('work-log', [SelfServiceController::class, 'saveWorkLog'])->name('work-log.save');
+    });
+    Route::post('attendance/check-in', [SelfServiceController::class, 'checkIn'])->name('attendance.check-in');
+    Route::post('attendance/check-out', [SelfServiceController::class, 'checkOut'])->name('attendance.check-out');
+
     // Human resources. Own record and checklist items open without hr.view (checked in the controllers).
     Route::prefix('hr')->name('hr.')->group(function () {
+        Route::get('/', fn () => redirect(request()->user()->hasPermission('hr.view') ? '/hr/employees' : '/hr/leaves'))->name('home');
+        Route::get('leaves', [LeaveController::class, 'index'])->name('leaves');
+        Route::post('leaves/{leave}/approve', [LeaveController::class, 'approve'])->name('leaves.approve');
+        Route::post('leaves/{leave}/reject', [LeaveController::class, 'reject'])->name('leaves.reject');
+        Route::post('leaves/{leave}/cancel', [LeaveController::class, 'cancel'])->name('leaves.cancel');
         Route::get('me', [EmployeeController::class, 'me'])->name('me');
         Route::get('employees/{employee}', [EmployeeController::class, 'show'])->whereNumber('employee')->name('employees.show');
         Route::post('checklist-items/{item}/toggle', [HrChecklistController::class, 'toggle'])->name('checklists.toggle');
         Route::middleware('can:hr.view')->group(function () {
             Route::get('employees', [EmployeeController::class, 'index'])->name('employees.index');
             Route::get('structure', [StructureController::class, 'index'])->name('structure');
+            Route::get('attendance', [AttendanceController::class, 'index'])->name('attendance');
+            Route::get('work-logs', [WorkLogController::class, 'index'])->name('work-logs');
+            Route::post('work-logs/{log}/rate', [WorkLogController::class, 'rate'])->name('work-logs.rate');
         });
         Route::middleware('can:hr.create')->group(function () {
             Route::get('employees/create', [EmployeeController::class, 'create'])->name('employees.create');
@@ -435,6 +459,13 @@ Route::middleware('auth')->group(function () {
             Route::post('teams', [StructureController::class, 'storeTeam'])->name('teams.store');
             Route::put('teams/{team}', [StructureController::class, 'updateTeam'])->name('teams.update');
             Route::delete('teams/{team}', [StructureController::class, 'destroyTeam'])->name('teams.destroy');
+            Route::post('attendance', [AttendanceController::class, 'store'])->name('attendance.store');
+            Route::put('attendance/{session}', [AttendanceController::class, 'update'])->name('attendance.update');
+            Route::delete('attendance/{session}', [AttendanceController::class, 'destroy'])->name('attendance.destroy');
+            Route::put('attendance-settings', [AttendanceController::class, 'settings'])->name('attendance.settings');
+            Route::post('leave-types', [LeaveController::class, 'storeType'])->name('leave-types.store');
+            Route::put('leave-types/{type}', [LeaveController::class, 'updateType'])->name('leave-types.update');
+            Route::post('leave-allowances/{user}', [LeaveController::class, 'allowance'])->name('leave-allowances.store');
         });
     });
 

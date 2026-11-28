@@ -93,3 +93,10 @@ Artisan::command('finance:budgets', function () {
 })->purpose('Warn budget owners about lines near or over plan');
 
 \Illuminate\Support\Facades\Schedule::command('finance:budgets')->dailyAt('07:40')->withoutOverlapping();
+
+// HR: attendance sessions left open from earlier days close at check-in + the person's daily hours (flagged for review).
+Artisan::command('hr:attendance-close', function () {
+    $this->info('Closed '.\App\Services\Hr\Attendance::closeStale().' session(s).');
+})->purpose('Close attendance sessions left open overnight');
+
+\Illuminate\Support\Facades\Schedule::command('hr:attendance-close')->dailyAt('00:05')->withoutOverlapping();

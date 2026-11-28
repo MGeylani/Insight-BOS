@@ -11,3 +11,12 @@ export function money(v, cur = 'USD') {
     if (v === null || v === undefined || v === '') return '—';
     return `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur}`;
 }
+
+export const leaveTone = { pending: 'amber', approved: 'green', rejected: 'red', cancelled: 'slate' };
+export const weekday = (d) => new Date(d + 'T00:00:00').toLocaleDateString('ar', { weekday: 'long' });
+export function shiftMonth(m, delta) {
+    const [y, mo] = m.split('-').map(Number);
+    const d = new Date(y, mo - 1 + delta, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+export const thisMonth = () => new Date().toISOString().slice(0, 7);

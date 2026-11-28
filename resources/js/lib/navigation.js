@@ -1,6 +1,6 @@
 import {
     LayoutDashboard, ReceiptText, Users, Briefcase, ListChecks, Wallet, UserRound, Package, MessagesSquare, BarChart3,
-    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput,
+    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput, CalendarCheck,
 } from '@lucide/vue';
 
 // `match` widens the active state to a whole section (e.g. every /crm page).
@@ -13,6 +13,7 @@ export const navigation = [
             { label: 'لوحة القيادة', href: '/dashboard', icon: LayoutDashboard },
             { label: 'عملي', href: '/my-work', match: '/my-work', icon: Sun, perm: 'tasks.view', guest: true },
             { label: 'الوارد', href: '/inbox', icon: Inbox, badge: 'notifications_unread', guest: true },
+            { label: 'حضوري وإجازاتي', href: '/self/attendance', match: '/self', icon: CalendarCheck },
         ],
     },
     {
@@ -27,8 +28,7 @@ export const navigation = [
             { label: 'المالية', href: '/finance', match: '/finance', icon: Wallet, perm: 'finance.view' },
             // Employees without finance access: their own expenses and advances.
             { label: 'مصروفاتي', href: '/finance/expenses', match: '/finance', icon: ReceiptText, perm: 'finance.expense', unless: 'finance.view' },
-            { label: 'الموارد البشرية', href: '/hr/employees', match: '/hr', icon: UserRound, perm: 'hr.view' },
-            { label: 'ملفي الوظيفي', href: '/hr/me', match: '/hr', icon: UserRound, unless: 'hr.view' },
+            { label: 'الموارد البشرية', href: '/hr', match: '/hr', icon: UserRound, perm: ['hr.view', 'hr.approve_leave'] },
             { label: 'الأصول', icon: Package, perm: 'assets.view', soon: true },
             { label: 'التواصل', icon: MessagesSquare, perm: 'comms.view', soon: true },
             { label: 'التقارير', icon: BarChart3, perm: 'reports.view', soon: true },
