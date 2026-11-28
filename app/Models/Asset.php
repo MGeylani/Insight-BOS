@@ -20,14 +20,14 @@ class Asset extends Model
 
     protected $fillable = [
         'tag', 'name', 'asset_category_id', 'brand', 'model', 'serial', 'purchase_date', 'cost', 'currency', 'fx_rate', 'useful_life_months',
-        'vendor_id', 'status', 'condition', 'location', 'holder_id', 'warranty_provider', 'warranty_expires_at',
+        'vendor_id', 'status', 'condition', 'location', 'holder_id', 'warranty_provider', 'warranty_expires_at', 'warranty_reminded_for',
         'disposed_at', 'disposal_method', 'disposal_value', 'disposal_note', 'notes', 'created_by',
     ];
 
     protected function casts(): array
     {
         return [
-            'purchase_date' => 'date', 'warranty_expires_at' => 'date', 'disposed_at' => 'date',
+            'purchase_date' => 'date', 'warranty_expires_at' => 'date', 'warranty_reminded_for' => 'date', 'disposed_at' => 'date',
             'cost' => 'decimal:2', 'fx_rate' => 'decimal:6', 'disposal_value' => 'decimal:2', 'useful_life_months' => 'integer',
         ];
     }
@@ -50,6 +50,16 @@ class Asset extends Model
     public function assignments(): HasMany
     {
         return $this->hasMany(AssetAssignment::class)->latest('assigned_at')->latest('id');
+    }
+
+    public function bookings(): HasMany
+    {
+        return $this->hasMany(AssetBooking::class);
+    }
+
+    public function maintenances(): HasMany
+    {
+        return $this->hasMany(AssetMaintenance::class);
     }
 
     public function openAssignment(): ?AssetAssignment

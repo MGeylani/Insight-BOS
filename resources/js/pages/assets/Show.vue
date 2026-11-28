@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
-import { Pencil, Printer, Download, Copy, UserPlus, Undo2, Wrench, Archive, RotateCcw, ShieldCheck, ShieldAlert } from '@lucide/vue';
+import { Pencil, Printer, Download, Copy, UserPlus, Undo2, Wrench, Archive, RotateCcw, ShieldCheck, ShieldAlert, CalendarRange } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -14,7 +14,7 @@ import QrCode from '@/components/assets/QrCode.vue';
 import { usd } from '@/lib/crm';
 import { money, assetTone, conditionTone } from '@/lib/hr';
 
-const props = defineProps({ asset: Object, files: Object, people: Array, vocab: Object, can: Object });
+const props = defineProps({ asset: Object, bookings: Array, maintenance: Array, files: Object, people: Array, vocab: Object, can: Object });
 const a = props.asset;
 const keep = { preserveScroll: true, preserveState: true };
 const qr = ref(null);
@@ -92,6 +92,33 @@ const undispose = () => confirm('إعادة الأصل إلى السجل؟') && 
                         </li>
                     </ul>
                     <p v-else class="px-5 py-4 text-sm text-slate-500">لم يُسلَّم لأحد بعد.</p>
+                </div>
+
+                <div class="grid gap-6 md:grid-cols-2">
+                    <div class="card overflow-hidden">
+                        <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+                            <h2 class="font-semibold text-navy">الحجوزات القادمة</h2>
+                            <Btn v-if="files && a.status !== 'disposed'" size="sm" variant="secondary" :href="`/assets/bookings?asset=${a.id}`"><CalendarRange class="size-3.5" /> حجز</Btn>
+                        </div>
+                        <ul v-if="bookings.length" class="divide-y divide-slate-100">
+                            <li v-for="b in bookings" :key="b.id" class="px-5 py-2.5 text-sm"><p class="num">{{ b.start.replace('T', ' ') }} → {{ b.end.replace('T', ' ') }}</p><p class="text-xs text-slate-500">{{ b.user }}<template v-if="b.project"> · {{ b.project }}</template><template v-if="b.purpose"> · {{ b.purpose }}</template></p></li>
+                        </ul>
+                        <p v-else class="px-5 py-4 text-sm text-slate-500">لا حجوزات قادمة.</p>
+                    </div>
+                    <div class="card overflow-hidden">
+                        <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+                            <h2 class="font-semibold text-navy">الصيانة</h2>
+                            <Btn v-if="can.edit && a.status !== 'disposed'" size="sm" variant="secondary" :href="`/assets/maintenance?asset=${a.id}`"><Wrench class="size-3.5" /> جدولة</Btn>
+                        </div>
+                        <ul v-if="maintenance.length" class="divide-y divide-slate-100">
+                            <li v-for="m in maintenance" :key="m.id" class="flex items-center gap-2 px-5 py-2.5 text-sm">
+                                <span class="flex-1">{{ m.title }}<span v-if="m.vendor" class="text-xs text-slate-500"> · {{ m.vendor }}</span></span>
+                                <span class="num text-xs" :class="m.overdue ? 'text-red-600' : 'text-slate-500'">{{ m.done_on || m.scheduled_on }}</span>
+                                <Badge :tone="m.status === 'done' ? 'green' : m.status === 'cancelled' ? 'slate' : 'amber'">{{ m.status === 'done' ? 'تمّت' : m.status === 'cancelled' ? 'ملغاة' : 'مجدولة' }}</Badge>
+                            </li>
+                        </ul>
+                        <p v-else class="px-5 py-4 text-sm text-slate-500">لا صيانة مسجلة.</p>
+                    </div>
                 </div>
 
                 <AttachmentsPanel v-if="files" :files="files" title="الفاتورة والصور والضمان" />

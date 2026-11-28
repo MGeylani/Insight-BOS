@@ -57,6 +57,7 @@ use App\Http\Controllers\Finance\BudgetController;
 use App\Http\Controllers\Finance\FinanceReportController;
 use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
 use App\Http\Controllers\Assets\AssetController;
+use App\Http\Controllers\Assets\AssetOpsController;
 use App\Http\Controllers\Hr\AttendanceController;
 use App\Http\Controllers\Hr\EmployeeController;
 use App\Http\Controllers\Hr\LeaveController;
@@ -492,6 +493,11 @@ Route::middleware('auth')->group(function () {
             Route::get('tag/{tag}', [AssetController::class, 'byTag'])->name('tag');
             Route::get('labels', [AssetController::class, 'labels'])->name('labels');
             Route::get('scan', [AssetController::class, 'scan'])->name('scan');
+            Route::get('bookings', [AssetOpsController::class, 'bookings'])->name('bookings');
+            Route::post('bookings', [AssetOpsController::class, 'storeBooking'])->name('bookings.store');
+            Route::post('bookings/{booking}/cancel', [AssetOpsController::class, 'cancelBooking'])->name('bookings.cancel');
+            Route::get('maintenance', [AssetOpsController::class, 'maintenance'])->name('maintenance.index');
+            Route::get('subscriptions', [AssetOpsController::class, 'subscriptions'])->name('subscriptions');
         });
         Route::middleware('can:assets.create')->group(function () {
             Route::get('create', [AssetController::class, 'create'])->name('create');
@@ -504,6 +510,12 @@ Route::middleware('auth')->group(function () {
             Route::post('categories', [AssetController::class, 'storeCategory'])->name('categories.store');
             Route::put('categories/{category}', [AssetController::class, 'updateCategory'])->name('categories.update');
             Route::delete('categories/{category}', [AssetController::class, 'destroyCategory'])->name('categories.destroy');
+            Route::post('maintenance', [AssetOpsController::class, 'storeMaintenance'])->name('maintenance.store');
+            Route::post('maintenance/{maintenance}/complete', [AssetOpsController::class, 'completeMaintenance'])->name('maintenance.complete');
+            Route::post('maintenance/{maintenance}/cancel', [AssetOpsController::class, 'cancelMaintenance'])->name('maintenance.cancel');
+            Route::post('subscriptions', [AssetOpsController::class, 'storeSubscription'])->name('subscriptions.store');
+            Route::put('subscriptions/{subscription}', [AssetOpsController::class, 'updateSubscription'])->name('subscriptions.update');
+            Route::post('subscriptions/{subscription}/renew', [AssetOpsController::class, 'renewSubscription'])->name('subscriptions.renew');
         });
         Route::middleware('can:assets.assign')->group(function () {
             Route::post('{asset}/assign', [AssetController::class, 'assign'])->name('assign');

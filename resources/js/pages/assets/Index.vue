@@ -9,6 +9,7 @@ import Badge from '@/components/Badge.vue';
 import Modal from '@/components/Modal.vue';
 import Field from '@/components/Field.vue';
 import EmptyState from '@/components/EmptyState.vue';
+import AssetTabs from '@/components/assets/AssetTabs.vue';
 import { usd } from '@/lib/crm';
 import { assetTone, conditionTone } from '@/lib/hr';
 
@@ -43,6 +44,7 @@ const removeCat = (c) => confirm(`حذف الفئة «${c.name}»؟`) && router.
                 <Btn v-if="can.create" href="/assets/create"><Plus class="size-4" /> أصل</Btn>
             </template>
         </PageHeader>
+        <AssetTabs />
 
         <div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div class="card p-5"><p class="text-xs text-slate-500">الأصول</p><p class="num mt-1 text-2xl font-bold text-navy">{{ summary.count }}</p></div>

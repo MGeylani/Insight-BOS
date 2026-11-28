@@ -29,8 +29,8 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
   2. `phase-5-attendance` ← الحضور والانصراف، الإجازات بأرصدة واعتماد وتقويم غياب، سجل العمل اليومي بتقييم، الحضور الفعلي (متصل) ✅
   3. `phase-5-performance` ← تقييم الأداء الدوري والأهداف (KPIs) ✅
   4. `phase-5-assets` ← سجل الأصول برمز وQR، العهد، الإهلاك والقيمة الدفترية، الضمان والتخلص ✅
-  5. `phase-5-asset-ops` ← حجز المعدات بلا تعارض، الصيانة، الاشتراكات والتراخيص وتنبيهات التجديد
-  بعد الدمج: `migrate --force` ثم `db:seed --force` ثم `config:cache`.
+  5. `phase-5-asset-ops` ← حجز المعدات بلا تعارض، الصيانة، الاشتراكات والتراخيص وتنبيهات التجديد ✅
+  **المرحلة 5 مبنية بالكامل** وتنتظر الدمج بالترتيب (PR #24 ثم #25 ثم #26 ثم #27 ثم #28). بعد الدمج: `migrate --force` ثم `db:seed --force` (أنواع الإجازات وفئات الأصول وتسلسلا EMP وAST) ثم `config:cache`. امنح «الموارد البشرية» و«مسؤول أصول» من قوالب الصلاحيات حسب الحاجة.
 - **التواصل الداخلي (الدردشة والإعلانات) ولوحات المدير/الموظف** خارج المرحلة 5؛ مقترحة للمرحلة التالية مع بوابة العميل (انظر «قرارات تحتاج مراجعة»).
 - **اختبارات محلية:** Packagist محجوب في الجلسة، لكن `vendor` موجود في فرع `deploy`. انسخه (`git clone --depth 1 -b deploy …`) مع `composer.lock` ثم `composer install --prefer-source` لتثبيت حزم التطوير من GitHub، و`bash scripts/restore-skeleton.sh`، ثم `DB_CONNECTION=sqlite DB_DATABASE=':memory:' php artisan test`. لا تضف `composer.lock` إلى المستودع.
 
@@ -157,9 +157,18 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
 - **«عملي»** `GET /my-work` (`MyWorkController@index`): مهامي المسندة المفتوحة مقسّمة متأخرة / اليوم / 7 أيام / لاحقاً / بلا تاريخ، والتعليقات المسندة إليّ غير المحلولة، وتذكيراتي، ومواعيد CRM اليوم، وساعات الأسبوع. `GET /my-work/calendar`: تقويم مهامي (سحب لتغيير الموعد) + أنشطة CRM الخاصة بي كمواعيد. التبويبات `components/tasks/MyWorkTabs.vue`.
 - **الوارد** `GET /inbox` (`InboxController`): كل الإشعارات بصفحات، فلتر غير المقروء والنوع، `POST /notifications/unread`، `DELETE /notifications` (`read_only` أو `ids[]`). الجرس فيه رابط «صندوق الوارد»، والقائمة الجانبية فيها «عملي» و«الوارد» بعدّاد.
 - **التذكيرات**: `POST /reminders` (`ReminderButton.vue` في صفحة المهمة و«عملي»)، `PATCH /reminders/{id}` (`done` أو `remind_at`)، `DELETE`. الأمر `tasks:reminders` **كل دقيقة** يحوّل المستحق إلى إشعار `task.reminder`. الأمر `tasks:digest` **يومياً 08:30** يرسل لكل شخص ملخص «مهام اليوم والمتأخرة والتعليقات المسندة» مرة واحدة في اليوم وفقط إن وُجد شيء.
-- **Cron مطلوب على الخادم** (موجود منذ المرحلة 2): `* * * * * php artisan schedule:run`. بدونه لا تعمل: التذكيرات، الملخص الصباحي، المهام المتكررة، الأتمتة، إعادة رفع المرفقات، فواتير العقود الشهرية، تذكير المتأخرات، تنبيهات الميزانيات.
+- **Cron مطلوب على الخادم** (موجود منذ المرحلة 2): `* * * * * php artisan schedule:run`. بدونه لا تعمل: التذكيرات، الملخص الصباحي، المهام المتكررة، الأتمتة، إعادة رفع المرفقات، فواتير العقود الشهرية، تذكير المتأخرات، تنبيهات الميزانيات، إغلاق الحضور المنسي، تذكيرات الأصول والاشتراكات.
 - **احتياط للتذكيرات**: جرس التنبيهات يستعلم `GET /notifications/poll` كل دقيقة والتبويب ظاهر؛ يرسل التذكيرات المستحقة (`App\Services\DueReminders::sweepIfIdle`، مرة في الدقيقة لكل الخادم) ويعيد العدد والجديد ليظهر منبثقاً في الزاوية وكإشعار متصفح إن سمح المستخدم. كل تذكير يُحجز قبل إرساله فلا يتكرر بين الـ cron والاستعلام.
 - الاختبارات: `tests/Feature/MyWorkTest.php`.
+
+## ما بُني في الحجوزات والصيانة والاشتراكات (المرحلة 5، الخطوة 5: `phase-5-asset-ops`)
+
+- الجداول (`2026_12_03_000200_create_asset_operations_tables.php`): `asset_bookings` (الأصل، من/إلى بالوقت، مشروع اختياري، الغرض، المستخدم، من حجز، `cancelled_at`)، `asset_maintenances` (`type` preventive | repair | inspection، العنوان، المورد، الموعد، تاريخ الإنجاز، التكلفة والعملة، `status` scheduled | done | cancelled، `interval_months` للتكرار، `reminded_on`)، `subscriptions` (الاسم، `category` software | hosting | domain | other، المورد، التكلفة والعملة، `cycle` monthly | yearly، `renews_on`، تجديد تلقائي، المقاعد، الحساب المسجّل عليه، المسؤول، `status` active | cancelled، `reminded_for`؛ حذف ناعم)، و`assets.warranty_reminded_for`. المفردات في `config/assets.php` (`renewal_warning_days`=7، `maintenance_warning_days`=3).
+- `App\Services\Assets\AssetOperations`: `book` (**يرفض التداخل** مع حجز قائم للأصل نفسه بقفل صف الأصل؛ التلامس مسموح؛ لا للمستبعد)، `canCancelBooking` (من حجز، المستخدم، أو `assets.edit` all)، `schedule`، `complete` (تكلفة وملاحظات؛ **المتكررة تُجدول التالية** بعد `interval_months` من تاريخ الإنجاز؛ الأصل في الصيانة يعود «متاحاً»)، `renew` (دورة للأمام بلا تجاوز نهاية الشهر)، `costs` (الشهري والسنوي للفعّالة بالدولار بسعر اليوم)، `team` (من يملك `assets.edit` all، وإلا المدير العام)، `reminders` (الأمر `assets:reminders` **يومياً 08:05**: تجديد خلال 7 أيام أو متأخر ← الفريق والمسؤول؛ صيانة خلال 3 أيام ← الفريق؛ ضمان ينتهي خلال 30 يوماً ← الفريق؛ **مرة واحدة لكل موعد**؛ إشعارات `assets.renewal|maintenance|warranty`).
+- **حجز طقم**: `POST /assets/bookings` يقبل `asset_ids[]` ويحجزها في معاملة واحدة (كلها أو لا شيء).
+- المسارات تحت `/assets` (بـ `assets.view`): `bookings` (تقويم بشهر `?month=` وفلتر `?asset=`)، `POST bookings`، `bookings/{id}/cancel`، `maintenance` (`?status=`)، `subscriptions`. بـ `assets.edit`: `POST maintenance`، `maintenance/{id}/complete|cancel`، `POST|PUT subscriptions`، `subscriptions/{id}/renew`.
+- الواجهات: `pages/assets/{Bookings,Maintenance,Subscriptions}.vue` (التقويم بـ FullCalendar الموجود)، `components/assets/AssetTabs.vue`. صفحة الأصل تعرض الحجوزات القادمة والصيانة مع زري «حجز» و«جدولة» (يفتحان النموذج مسبق التعبئة عبر `?asset=`).
+- الاختبارات: `tests/Feature/AssetOpsTest.php`.
 
 ## ما بُني في الأصول والعهد (المرحلة 5، الخطوة 4: `phase-5-assets`)
 
@@ -386,6 +395,12 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
 6. **عدّاد جولات التعديل** المذكور مع طلبات التغيير مؤجل إلى التسليمات وبوابة المراجعة (المرحلة 6)؛ طلب التغيير الآن يحمل أثر التكلفة والوقت فقط.
 7. عرض الميزانية مقصور على من لديه `projects.manage_budget` أو `projects.approve_changes` أو `finance.view`؛ أعضاء الفريق العاديون لا يرونها.
 8. أرشفة المشروع (soft delete) لا تفك ربطه بالعرض/العقد، فلا يمكن إنشاء مشروع جديد من نفس العرض بعد أرشفة مشروعه.
+
+**المرحلة 5 — الخطوة 5 (الحجوزات والصيانة والاشتراكات):**
+1. **الحجز لا يغيّر العهدة**؛ استلام المعدات يومها يتم بـ «تسليم عهدة» كالعادة. الحجز يمنع التعارض فقط.
+2. أي شخص لديه `assets.view` (حتى بنطاق own) يحجز أي أصل غير مستبعد؛ الحجز على أصل في الصيانة مسموح (للتخطيط).
+3. **تكلفة الصيانة والاشتراكات معلومة فقط** ولا تُنشئ مصروفاً؛ الدفع يُسجَّل في المالية.
+4. «سُجّل التجديد» ينقل الموعد دورة واحدة يدوياً؛ لا تجديد تلقائي للتاريخ حتى لو كان الاشتراك يتجدد تلقائياً عند المزود.
 
 **المرحلة 5 — الخطوة 4 (الأصول):**
 1. **الإهلاك خطي شهري فقط** (بلا طرق متعددة، كما في المواصفات «المخزن والإهلاك المتعدد مؤجل»)، والقيمة الدفترية للعرض فقط ولا تُقيَّد في المالية.
