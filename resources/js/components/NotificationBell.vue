@@ -1,16 +1,18 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { Bell } from '@lucide/vue';
 import { formatDateTime } from '@/lib/format';
 
 const page = usePage();
-const unread = computed(() => page.props.notifications_unread ?? 0);
+const polled = ref(null);
+const unread = computed(() => polled.value ?? page.props.notifications_unread ?? 0);
 const open = ref(false);
 const items = ref([]);
 const loading = ref(false);
 
 async function toggle() {
+    askPermission();
     open.value = !open.value;
     if (!open.value) return;
     loading.value = true;
@@ -20,6 +22,42 @@ async function toggle() {
     } catch { items.value = []; }
     loading.value = false;
 }
+// Every minute while the tab is visible: refresh the count, pop up anything new (and send due reminders server-side).
+const toasts = ref([]);
+let since = new Date().toISOString();
+let timer;
+async function poll() {
+    if (document.hidden) return;
+    try {
+        const r = await fetch('/notifications/poll?after=' + encodeURIComponent(since), { headers: { Accept: 'application/json' } });
+        if (!r.ok) return;
+        const d = await r.json();
+        polled.value = d.unread;
+        since = d.now;
+        for (const n of d.fresh.slice().reverse()) {
+            toasts.value.push(n);
+            setTimeout(() => (toasts.value = toasts.value.filter((t) => t.id !== n.id)), 12000);
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                    const bn = new Notification(n.data.title, { body: n.data.body ?? '', icon: '/images/logo-mark.svg', tag: n.id });
+                    bn.onclick = () => { window.focus(); if (n.data.url) router.visit(n.data.url); };
+                } catch { /* unsupported */ }
+            }
+        }
+    } catch { /* offline */ }
+}
+let offNavigate;
+onMounted(() => {
+    // Page props refresh the count on every visit; drop the polled value then.
+    offNavigate = router.on('navigate', () => (polled.value = null));
+    timer = setInterval(poll, 60000);
+    document.addEventListener('visibilitychange', poll);
+    setTimeout(poll, 3000);
+});
+onBeforeUnmount(() => { clearInterval(timer); offNavigate?.(); document.removeEventListener('visibilitychange', poll); });
+const askPermission = () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); };
+const openToast = (n) => { toasts.value = toasts.value.filter((t) => t.id !== n.id); go({ ...n, read: false }); if (n.data.url) router.visit(n.data.url); };
+
 function markAll() {
     router.post('/notifications/read', {}, { preserveScroll: true, preserveState: true, onSuccess: () => items.value.forEach((n) => (n.read = true)) });
 }
@@ -53,5 +91,13 @@ function go(n) {
             <p v-else class="px-4 py-6 text-center text-sm text-slate-400">لا توجد تنبيهات.</p>
             <Link href="/inbox" class="block border-t border-slate-100 px-4 py-2.5 text-center text-xs font-semibold text-brand hover:bg-slate-50" @click="open = false">صندوق الوارد</Link>
         </div>
+        <Teleport to="body">
+            <div class="pointer-events-none fixed bottom-4 end-4 z-50 flex w-80 flex-col gap-2" dir="rtl">
+                <button v-for="n in toasts" :key="n.id" type="button" class="card pointer-events-auto flex items-start gap-3 p-4 text-start shadow-xl ring-1 ring-brand/20 hover:bg-slate-50" @click="openToast(n)">
+                    <Bell class="mt-0.5 size-5 shrink-0 text-brand" />
+                    <span><span class="block text-sm font-semibold text-slate-800">{{ n.data.title }}</span><span v-if="n.data.body" class="mt-0.5 block text-xs text-slate-500">{{ n.data.body }}</span></span>
+                </button>
+            </div>
+        </Teleport>
     </div>
 </template>

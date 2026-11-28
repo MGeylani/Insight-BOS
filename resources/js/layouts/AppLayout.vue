@@ -65,7 +65,7 @@ const logout = () => router.post('/logout');
             <div class="flex h-20 items-center justify-between px-6" :class="collapsed ? 'lg:justify-center lg:px-2' : ''">
                 <Link href="/dashboard">
                     <img src="/images/logo-white.svg" alt="Insight Media" class="h-10" :class="collapsed ? 'lg:hidden' : ''" />
-                    <img v-if="collapsed" src="/images/favicon.svg" alt="Insight Media" class="hidden size-9 rounded-lg bg-white p-1 lg:block" />
+                    <img v-if="collapsed" src="/images/logo-mark.svg" alt="Insight Media" class="hidden size-9 rounded-lg bg-white object-contain p-1 lg:block" />
                 </Link>
                 <button class="rounded-lg p-1.5 hover:bg-white/10 lg:hidden" @click="mobileOpen = false"><X class="size-5" /></button>
             </div>

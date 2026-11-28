@@ -77,6 +77,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('attachments/{attachment}', [AttachmentController::class, 'destroy'])->name('attachments.destroy');
 
     Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('notifications/poll', [NotificationController::class, 'poll'])->name('notifications.poll');
     Route::post('notifications/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::post('notifications/unread', [InboxController::class, 'unread'])->name('notifications.unread');
     Route::delete('notifications', [InboxController::class, 'destroy'])->name('notifications.destroy');
