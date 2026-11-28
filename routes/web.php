@@ -59,6 +59,7 @@ use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
 use App\Http\Controllers\Hr\AttendanceController;
 use App\Http\Controllers\Hr\EmployeeController;
 use App\Http\Controllers\Hr\LeaveController;
+use App\Http\Controllers\Hr\ReviewController;
 use App\Http\Controllers\Hr\SelfServiceController;
 use App\Http\Controllers\Hr\WorkLogController;
 use App\Http\Controllers\Hr\StructureController;
@@ -427,6 +428,19 @@ Route::middleware('auth')->group(function () {
     Route::prefix('hr')->name('hr.')->group(function () {
         Route::get('/', fn () => redirect(request()->user()->hasPermission('hr.view') ? '/hr/employees' : '/hr/leaves'))->name('home');
         Route::get('leaves', [LeaveController::class, 'index'])->name('leaves');
+        // Reviews: everyone sees their own; managers and HR their team's (checked in Reviews).
+        Route::get('reviews', [ReviewController::class, 'index'])->name('reviews');
+        Route::post('reviews', [ReviewController::class, 'store'])->name('reviews.store');
+        Route::post('review-cycles', [ReviewController::class, 'storeCycle'])->name('review-cycles.store');
+        Route::post('review-cycles/{cycle}/toggle', [ReviewController::class, 'closeCycle'])->name('review-cycles.toggle');
+        Route::get('reviews/{review}', [ReviewController::class, 'show'])->name('reviews.show');
+        Route::put('reviews/{review}', [ReviewController::class, 'update'])->name('reviews.update');
+        Route::post('reviews/{review}/goals', [ReviewController::class, 'storeGoal'])->name('reviews.goals.store');
+        Route::put('review-goals/{goal}', [ReviewController::class, 'updateGoal'])->name('reviews.goals.update');
+        Route::delete('review-goals/{goal}', [ReviewController::class, 'destroyGoal'])->name('reviews.goals.destroy');
+        Route::post('reviews/{review}/self', [ReviewController::class, 'self'])->name('reviews.self');
+        Route::post('reviews/{review}/share', [ReviewController::class, 'share'])->name('reviews.share');
+        Route::post('reviews/{review}/acknowledge', [ReviewController::class, 'acknowledge'])->name('reviews.acknowledge');
         Route::post('leaves/{leave}/approve', [LeaveController::class, 'approve'])->name('leaves.approve');
         Route::post('leaves/{leave}/reject', [LeaveController::class, 'reject'])->name('leaves.reject');
         Route::post('leaves/{leave}/cancel', [LeaveController::class, 'cancel'])->name('leaves.cancel');

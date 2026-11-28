@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Users, Network, CalendarCheck, Palmtree, NotebookPen } from '@lucide/vue';
+import { Users, Network, CalendarCheck, Palmtree, NotebookPen, Award } from '@lucide/vue';
 import { useAuth } from '@/lib/auth';
 
 const page = usePage();
@@ -11,6 +11,7 @@ const tabs = computed(() => [
     can('hr.view') && { label: 'الحضور', href: '/hr/attendance', icon: CalendarCheck },
     (can('hr.view') || can('hr.approve_leave')) && { label: 'الإجازات', href: '/hr/leaves', icon: Palmtree },
     can('hr.view') && { label: 'سجل العمل', href: '/hr/work-logs', icon: NotebookPen },
+    can('hr.view') && { label: 'تقييم الأداء', href: '/hr/reviews', icon: Award },
     can('hr.view') && { label: 'الأقسام والفرق', href: '/hr/structure', icon: Network },
 ].filter(Boolean));
 const active = (href) => page.url === href || page.url.startsWith(href + '/') || page.url.startsWith(href + '?');
