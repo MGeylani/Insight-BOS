@@ -167,6 +167,7 @@ class ChatTest extends TestCase
         $this->assertSame(0, $sara->unreadNotifications()->where('data->kind', 'chat.reply')->count());
 
         // Polling returns new and changed messages since the last check.
+        $this->travel(5)->seconds();
         $since = now()->toIso8601String();
         $this->travel(5)->seconds();
         $this->send($omar, $general, 'جديد');
