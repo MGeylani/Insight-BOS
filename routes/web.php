@@ -88,6 +88,7 @@ Route::middleware('auth')->group(function () {
     Route::post('logout', [LoginController::class, 'destroy'])->name('logout');
     Route::redirect('/', '/dashboard');
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::put('dashboard/layout', [DashboardController::class, 'layout'])->name('dashboard.layout');
 
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
