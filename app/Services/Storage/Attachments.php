@@ -38,6 +38,7 @@ class Attachments
         'employee' => [\App\Models\Employee::class, 'hr'],
         'asset' => [\App\Models\Asset::class, 'assets'],
         'channel' => [\App\Models\Channel::class, 'comms'],
+        'announcement' => [\App\Models\Announcement::class, 'comms'],
     ];
 
     private const TEMP_DIR = 'attachment-uploads';
@@ -58,6 +59,10 @@ class Attachments
         // Chat files: readers of the channel see them, anyone who may post there uploads them.
         if ($owner instanceof \App\Models\Channel) {
             return $action === 'view' ? \App\Services\Comms\Chat::canRead($user, $owner) : \App\Services\Comms\Chat::canPost($user, $owner);
+        }
+        // Announcement files: its readers see them, whoever manages it adds or removes them.
+        if ($owner instanceof \App\Models\Announcement) {
+            return $action === 'view' ? \App\Services\Comms\Announcements::canSee($user, $owner) : \App\Services\Comms\Announcements::canManage($user, $owner);
         }
         $module = self::TYPES[$owner->getMorphClass()][1] ?? null;
 

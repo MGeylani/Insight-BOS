@@ -36,6 +36,10 @@ class HandleInertiaRequests extends Middleware
             ],
             'notifications_unread' => fn () => $user ? $user->unreadNotifications()->count() : 0,
             'chat_unread' => fn () => $user ? \App\Services\Comms\Chat::unreadTotal($user) : 0,
+            'announcements_unread' => fn () => $user ? \App\Services\Comms\Announcements::unreadCount($user) : 0,
+            // Circulars waiting for "I have read it", shown as a banner on every page.
+            'pending_ack' => fn () => $user ? \App\Services\Comms\Announcements::pendingAck($user)->take(3)
+                ->map(fn ($a) => ['id' => $a->id, 'title' => $a->title, 'ack_due' => $a->ack_due?->toDateString()])->values() : [],
             // The running timer, shown in the header on every page.
             'timer' => function () use ($user) {
                 if (! $user || ! $user->hasPermission('tasks.track_time')) {

@@ -1,6 +1,6 @@
 import {
     LayoutDashboard, ReceiptText, Users, Briefcase, ListChecks, Wallet, UserRound, Package, MessagesSquare, BarChart3,
-    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput, CalendarCheck,
+    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput, CalendarCheck, Megaphone,
 } from '@lucide/vue';
 
 // `match` widens the active state to a whole section (e.g. every /crm page).
@@ -13,6 +13,7 @@ export const navigation = [
             { label: 'لوحة القيادة', href: '/dashboard', icon: LayoutDashboard },
             { label: 'عملي', href: '/my-work', match: '/my-work', icon: Sun, perm: 'tasks.view', guest: true },
             { label: 'الوارد', href: '/inbox', icon: Inbox, badge: 'notifications_unread', guest: true },
+            { label: 'الإعلانات', href: '/announcements', match: '/announcements', icon: Megaphone, badge: 'announcements_unread' },
             { label: 'حضوري وإجازاتي', href: '/self/attendance', match: '/self', icon: CalendarCheck },
         ],
     },

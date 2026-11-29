@@ -71,6 +71,9 @@ class StorageManager
                 ? self::folderFor($c, $owner->project)
                 : self::remember($c, "channel:{$owner->id}", fn () => self::path($driver,
                     self::root($c, $driver), ['التواصل', Driver::cleanName($owner->type === 'dm' ? 'رسائل خاصة' : (string) $owner->name).' #'.$owner->id])),
+            // Announcement files: «الإعلانات/<YYYY-MM>» under the BOS root.
+            $owner instanceof \App\Models\Announcement => self::remember($c, 'announcements:'.$owner->created_at->format('Y-m'), fn () => self::path($driver,
+                self::root($c, $driver), ['الإعلانات', $owner->created_at->format('Y-m')])),
             default => throw new StorageException('لا يوجد مجلد تخزين لهذا النوع من السجلات.'),
         };
     }
@@ -88,6 +91,9 @@ class StorageManager
         }
         if ($owner instanceof \App\Models\Employee) {
             $keys[] = "employee:{$owner->id}";
+        }
+        if ($owner instanceof \App\Models\Announcement) {
+            $keys[] = 'announcements:'.$owner->created_at->format('Y-m');
         }
         if ($owner instanceof \App\Models\Channel) {
             $keys[] = "channel:{$owner->id}";

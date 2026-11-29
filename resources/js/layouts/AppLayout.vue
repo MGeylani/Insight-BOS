@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { LogOut, Menu, X, UserCog, TriangleAlert, CircleCheck, PanelRightClose, PanelRightOpen } from '@lucide/vue';
+import { LogOut, Menu, X, UserCog, TriangleAlert, CircleCheck, PanelRightClose, PanelRightOpen, Megaphone } from '@lucide/vue';
 import NotificationBell from '@/components/NotificationBell.vue';
 import TimerPill from '@/components/TimerPill.vue';
 import AttendancePill from '@/components/AttendancePill.vue';
@@ -54,6 +54,7 @@ watch(flash, (f) => {
 }, { immediate: true, deep: true });
 
 const missingRates = computed(() => page.props.alerts?.missing_rates ?? []);
+const pendingAck = computed(() => (page.url.startsWith('/announcements/') ? [] : page.props.pending_ack ?? []));
 
 router.on('navigate', () => { mobileOpen.value = false; menuOpen.value = false; tip.value = null; });
 const logout = () => router.post('/logout');
@@ -139,6 +140,12 @@ const logout = () => router.post('/logout');
                 <TriangleAlert class="me-1 inline size-4 align-[-3px]" />
                 لم يُدخل سعر صرف اليوم لـ <strong>{{ missingRates.join('، ') }}</strong>؛ تُستخدم آخر الأسعار المسجلة.
                 <Link href="/settings/currencies" class="ms-2 font-semibold underline">إدخال الأسعار</Link>
+            </div>
+
+            <div v-if="pendingAck.length" class="border-b border-brand/20 bg-brand/5 px-4 py-2.5 text-sm text-navy sm:px-8">
+                <Megaphone class="me-1 inline size-4 align-[-3px] text-brand" />
+                تعميم ينتظر تأكيد اطلاعك:
+                <Link v-for="(a, i) in pendingAck" :key="a.id" :href="`/announcements/${a.id}`" class="font-semibold underline">{{ a.title }}<span v-if="i < pendingAck.length - 1">، </span></Link>
             </div>
 
             <main class="mx-auto px-4 py-8 sm:px-8" :class="wide ? 'max-w-none' : 'max-w-7xl'">
