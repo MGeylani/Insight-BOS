@@ -124,6 +124,18 @@ class StorageManager
         StorageFolder::where('storage_connection_id', $c->id)->whereIn('key', $keys)->delete();
     }
 
+    /**
+     * A folder of the system itself under the BOS root (backups…), found or created once.
+     *
+     * @param  list<string>  $segments
+     */
+    public static function systemFolder(StorageConnection $c, array $segments): string
+    {
+        $driver = Providers::driver($c);
+
+        return self::remember($c, 'system:'.implode('/', $segments), fn () => self::path($driver, self::root($c, $driver), $segments));
+    }
+
     private static function root(StorageConnection $c, StorageProvider $driver): string
     {
         $id = self::remember($c, 'root', fn () => $driver->rootFolder());

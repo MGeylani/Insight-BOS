@@ -1,0 +1,28 @@
+name: Promote to production
+
+# Production (bos.insightpromedia.com) pulls the `release` branch. It only moves when someone runs this
+# workflow by hand, after the same build was tried on the test site (which pulls `deploy`).
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "release" to publish the current deploy build to production'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    if: github.event.inputs.confirm == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: deploy
+          fetch-depth: 0
+
+      - name: Publish the deploy build to the release branch
+        run: |
+          echo "Releasing build $(cat .version 2>/dev/null || git rev-parse HEAD)"
+          git push -f origin HEAD:refs/heads/release

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { LogOut, Menu, X, UserCog, TriangleAlert, CircleCheck, PanelRightClose, PanelRightOpen, Megaphone } from '@lucide/vue';
+import { LogOut, Menu, X, UserCog, TriangleAlert, CircleCheck, PanelRightClose, PanelRightOpen, Megaphone, LifeBuoy } from '@lucide/vue';
 import NotificationBell from '@/components/NotificationBell.vue';
 import TimerPill from '@/components/TimerPill.vue';
 import AttendancePill from '@/components/AttendancePill.vue';
@@ -161,6 +161,7 @@ const logout = () => router.post('/logout');
                     </button>
                     <div v-if="menuOpen" class="card absolute end-0 mt-2 w-56 overflow-hidden py-1 shadow-xl" @mouseleave="menuOpen = false">
                         <Link href="/profile" class="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"><UserCog class="size-4" /> حسابي</Link>
+                        <Link v-if="!user?.is_guest" href="/help" class="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"><LifeBuoy class="size-4" /> دليل الاستخدام</Link>
                         <button class="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50" @click="logout"><LogOut class="size-4" /> تسجيل الخروج</button>
                     </div>
                 </div>
