@@ -98,7 +98,7 @@ class TaskQuery
         match ($f['due'] ?? null) {
             'overdue' => $q->overdue(),
             'today' => $q->whereDate('tasks.due_at', today()),
-            'week' => $q->whereBetween('tasks.due_at', [today()->startOfWeek(\Carbon\Carbon::SATURDAY), today()->endOfWeek(\Carbon\Carbon::FRIDAY)]),
+            'week' => $q->whereBetween('tasks.due_at', [\App\Services\Hr\Schedule::weekStart(), \App\Services\Hr\Schedule::weekEnd()]),
             'next7' => $q->whereBetween('tasks.due_at', [today(), today()->addDays(7)->endOfDay()]),
             'none' => $q->whereNull('tasks.due_at'),
             default => null,

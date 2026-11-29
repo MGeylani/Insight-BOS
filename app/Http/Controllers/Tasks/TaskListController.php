@@ -41,6 +41,7 @@ class TaskListController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:160'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'project_milestone_id' => ['sometimes', 'nullable', 'integer'],
+            'auto_shift' => ['sometimes', 'boolean'],
         ]);
         TaskLists::update($list, $data);
 

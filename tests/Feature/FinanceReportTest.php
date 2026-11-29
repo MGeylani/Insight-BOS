@@ -40,7 +40,7 @@ class FinanceReportTest extends TestCase
         parent::setUp();
         $this->seed([CurrencySeeder::class, NumberSequenceSeeder::class, ExpenseCategorySeeder::class]);
         ExchangeRate::create(['currency_code' => 'TRY', 'date' => today()->startOfYear(), 'rate' => 40]);
-        $perms = array_fill_keys(['finance.view', 'finance.create', 'finance.edit', 'finance.delete', 'finance.approve', 'finance.expense', 'finance.export', 'projects.view', 'crm.view'], 'all');
+        $perms = array_fill_keys(['finance.view', 'finance.create', 'finance.edit', 'finance.delete', 'finance.approve', 'finance.expense', 'finance.export', 'finance.view_costs', 'projects.view', 'crm.view'], 'all');
         $this->fin = $this->userWith($perms);
         $this->approver = $this->userWith($perms);
         $this->client = Client::factory()->create();

@@ -326,7 +326,8 @@ class TaskController extends Controller
         if (array_key_exists('assignees', $people)) {
             $this->authorizeRecord($task, 'tasks.assign');
         }
-        Tasks::update($task, array_diff_key($data, $people));
+        // From the screen: moving the due date of a task others wait on asks first (see Tasks::update).
+        Tasks::update($task, array_diff_key($data, $people) + ['ask_shift' => true]);
         // Watchers first: new assignees are then added as watchers too.
         if (array_key_exists('watchers', $people)) {
             Tasks::syncPeople($task, 'watchers', $people['watchers'] ?? []);
@@ -438,6 +439,7 @@ class TaskController extends Controller
             'task_type_id' => ['sometimes', 'nullable', 'integer'],
             'recurrence' => ['sometimes', 'nullable', 'array'],
             'force' => ['sometimes', 'boolean'],
+            'shift_dependents' => ['sometimes', 'boolean'],
             'assignees' => ['sometimes', 'nullable', 'array', 'max:30'],
             'assignees.*' => ['integer'],
             'watchers' => ['sometimes', 'nullable', 'array', 'max:50'],

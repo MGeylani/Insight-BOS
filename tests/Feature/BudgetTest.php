@@ -41,7 +41,7 @@ class BudgetTest extends TestCase
     private function finance(): User
     {
         return $this->userWith(array_fill_keys(['finance.view', 'finance.create', 'finance.edit', 'finance.delete', 'finance.approve', 'finance.expense',
-            'projects.view', 'projects.manage_budget', 'crm.view'], 'all'));
+            'finance.view_costs', 'projects.view', 'projects.manage_budget', 'crm.view'], 'all'));
     }
 
     /** An approved expense, created directly. */

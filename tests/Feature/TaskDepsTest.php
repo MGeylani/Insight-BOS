@@ -87,7 +87,9 @@ class TaskDepsTest extends TestCase
         $closed = $this->list->statuses()->where('group', 'closed')->first();
         $this->patch("/tasks/{$doneLater->id}", ['status_id' => $closed->id, 'force' => true]);
 
-        $this->patch("/tasks/{$a->id}", ['due_date' => '2026-12-12'])->assertSessionHasNoErrors();
+        // The screen asks first; answered yes.
+        $this->patch("/tasks/{$a->id}", ['due_date' => '2026-12-12'])->assertSessionHasErrors('shift');
+        $this->patch("/tasks/{$a->id}", ['due_date' => '2026-12-12', 'shift_dependents' => true])->assertSessionHasNoErrors();
         $this->assertSame('2026-12-13', $b->fresh()->start_at->toDateString());
         $this->assertSame('2026-12-14', $b->fresh()->due_at->toDateString());
         $this->assertSame('2026-12-17 10:00', $c->fresh()->due_at->format('Y-m-d H:i'));

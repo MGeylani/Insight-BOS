@@ -8,13 +8,14 @@ import FinanceTabs from '@/components/finance/FinanceTabs.vue';
 import { formatNumber } from '@/lib/format';
 import { usd } from '@/lib/crm';
 
-const props = defineProps({ params: Object, report: Object, groups: Object, accounts: Array, canExport: Boolean });
+const props = defineProps({ params: Object, report: Object, groups: Object, accounts: Array, canExport: Boolean, seeCosts: Boolean });
 const p = reactive({ ...props.params, account: props.params.account ?? '' });
 const query = computed(() => Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== '' && v !== null && !(k === 'group' && p.type !== 'profit') && !(k === 'account' && p.type !== 'cashflow'))));
 watch(p, () => router.get('/finance/reports', query.value, { preserveState: true, replace: true }));
 const xlsx = computed(() => '/finance/reports/xlsx?' + new URLSearchParams(query.value).toString());
 const singular = { project: 'المشروع', client: 'العميل', service: 'الخدمة', employee: 'الموظف' };
-const types = { pnl: 'الأرباح والخسائر', cashflow: 'التدفق النقدي', profit: 'الربحية' };
+// Profitability is internal-cost data: shown with «عرض التكاليف الداخلية والربحية» only.
+const types = { pnl: 'الأرباح والخسائر', cashflow: 'التدفق النقدي', ...(props.seeCosts ? { profit: 'الربحية' } : {}) };
 const presets = {
     'هذا الشهر': () => [new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date()],
     'هذا الربع': () => { const n = new Date(); return [new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1), n]; },
@@ -63,7 +64,7 @@ const r = computed(() => props.report);
                     <tr class="bg-sky/10"><td :colspan="r.months.length + 2" class="font-semibold text-navy">المصاريف العامة</td></tr>
                     <tr v-for="row in r.overhead" :key="'o' + row.label"><td class="sticky start-0 bg-white">{{ row.label }}</td><td v-for="m in r.months" :key="m" class="num text-center">{{ n(row.values[m]) }}</td><td class="num text-center font-semibold">{{ n(row.total) }}</td></tr>
                     <tr class="bg-emerald-50 font-bold"><td class="sticky start-0 bg-emerald-50">صافي الربح</td><td v-for="m in r.months" :key="m" class="num text-center" :class="r.totals.net.values[m] < 0 ? 'text-red-600' : 'text-emerald-800'">{{ n(r.totals.net.values[m]) }}</td><td class="num text-center">{{ n(r.totals.net.total) }}</td></tr>
-                    <tr class="text-xs text-slate-500"><td class="sticky start-0 bg-white">للعلم: تكلفة الساعات المسجلة</td><td v-for="m in r.months" :key="m" class="num text-center">{{ n(r.totals.labor.values[m]) }}</td><td class="num text-center">{{ n(r.totals.labor.total) }}</td></tr>
+                    <tr v-if="seeCosts" class="text-xs text-slate-500"><td class="sticky start-0 bg-white">للعلم: تكلفة الساعات المسجلة</td><td v-for="m in r.months" :key="m" class="num text-center">{{ n(r.totals.labor.values[m]) }}</td><td class="num text-center">{{ n(r.totals.labor.total) }}</td></tr>
                 </tbody>
                 <tbody v-else>
                     <tr class="font-semibold"><td class="sticky start-0 bg-white">رصيد أول الفترة</td><td :colspan="r.months.length"></td><td class="num text-center">{{ formatNumber(r.opening) }}</td></tr>

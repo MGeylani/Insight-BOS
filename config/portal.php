@@ -14,6 +14,8 @@ return [
     ],
     'decisions' => ['approved' => 'اعتماد', 'changes' => 'طلب تعديل'],
 
+    // Rounds of changes included when the contract does not say.
+    'default_revision_rounds' => 3,
     // Days a review link stays valid.
     'link_days' => 14,
     // Approving a deliverable tied to a contract payment makes a draft invoice for that payment.

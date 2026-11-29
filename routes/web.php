@@ -77,7 +77,7 @@ use Illuminate\Support\Facades\Route;
 
 // Intake forms: public ones open without signing in; internal ones send guests to the login page.
 Route::get('forms/{token}', [IntakeFormController::class, 'show'])->name('forms.show');
-Route::post('forms/{token}', [IntakeFormController::class, 'submit'])->middleware('throttle:10,1')->name('forms.submit');
+Route::post('forms/{token}', [IntakeFormController::class, 'submit'])->middleware('throttle:3,1')->name('forms.submit');
 
 // Reviewing a deliverable from a temporary link (no account).
 Route::get('review/done', [ReviewLinkController::class, 'done'])->name('review.done');
@@ -120,6 +120,18 @@ Route::middleware('auth')->group(function () {
 
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::post('profile/sidebar', [ProfileController::class, 'sidebar'])->name('profile.sidebar');
+    // «الإعدادات» in the sidebar: the first settings page this person may open.
+    Route::get('settings', function (\Illuminate\Http\Request $request) {
+        $pages = ['/admin/users' => 'users.view', '/admin/roles' => 'users.manage', '/admin/activity' => 'audit.view', '/settings/company' => 'settings.manage',
+            '/settings/currencies' => 'settings.exchange_rates', '/settings/storage' => 'settings.storage'];
+        foreach ($pages as $url => $perm) {
+            if ($request->user()->hasPermission($perm)) {
+                return redirect($url);
+            }
+        }
+        abort(403);
+    })->name('settings.home');
     Route::put('profile/password', [ProfileController::class, 'password'])->middleware('throttle:6,1')->name('profile.password');
 
     // Attachments on any record; access follows the record's own permissions (checked in the controller).

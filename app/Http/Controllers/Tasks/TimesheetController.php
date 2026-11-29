@@ -42,9 +42,15 @@ class TimesheetController extends Controller
     public function submit(Request $request): RedirectResponse
     {
         $data = $request->validate(['week' => ['required', 'date'], 'note' => ['nullable', 'string', 'max:500']]);
-        Timesheets::submit($request->user(), $data['week'], $data['note'] ?? null);
+        $ts = Timesheets::submit($request->user(), $data['week'], $data['note'] ?? null);
+        if ($ts->status === 'approved') {
+            return back()->with('success', 'اعتُمد أسبوعك (مدير النظام لا يحتاج اعتماداً).');
+        }
+        $names = Timesheets::approvers($request->user())->pluck('name');
 
-        return back()->with('success', 'أُرسل الأسبوع للاعتماد.');
+        return $names->isEmpty()
+            ? back()->with('error', 'أُرسل الأسبوع، لكن لا أحد يملك صلاحية اعتماد جدولك. راجع مدير النظام.')
+            : back()->with('success', 'أُرسل الأسبوع بانتظار اعتماد '.$names->take(3)->implode('، ').'.');
     }
 
     public function decide(Request $request, Timesheet $timesheet): RedirectResponse

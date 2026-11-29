@@ -45,7 +45,7 @@ class WorkloadTest extends TestCase
 
         $props = $this->get('/tasks/workload')->assertOk()->viewData('page')['props'];
         $this->assertSame('tasks/Workload', $this->get('/tasks/workload')->viewData('page')['component']);
-        $this->assertSame('2026-12-05', $props['days'][0]);
+        $this->assertSame('2026-12-06', $props['days'][0]);
         $this->assertCount(7, $props['days']);
         $p = collect($props['people'])->firstWhere('id', $a->id);
         $this->assertEquals(1.67, $p['cells']['2026-12-07']['hours']);
@@ -53,7 +53,7 @@ class WorkloadTest extends TestCase
         $this->assertEquals(8, $p['cells']['2026-12-10']['capacity']);
         $this->assertEquals(0, $p['cells']['2026-12-11']['capacity']);
         $this->assertSame('sick', $p['cells']['2026-12-11']['off']);
-        $this->assertEquals(0, $p['cells']['2026-12-05']['capacity']);
+        $this->assertEquals(0, $p['cells']['2026-12-06']['capacity']);
         $this->assertEquals(15, $p['total']);
         $this->assertEquals(32, $p['capacity']);
         $this->assertFalse($p['over']);
@@ -86,7 +86,7 @@ class WorkloadTest extends TestCase
         $this->actingAs($emp)->post('/timesheets/submit', ['week' => '2026-12-07'])->assertSessionHasNoErrors();
         $ts = Timesheet::first();
         $this->assertSame('submitted', $ts->status);
-        $this->assertSame('2026-12-05', $ts->week_start->toDateString());
+        $this->assertSame('2026-12-06', $ts->week_start->toDateString());
         $this->assertSame(1, $approver->notifications()->count());
         $this->assertSame(1, $pm->notifications()->count());
         $this->assertSame(0, $other->notifications()->count());

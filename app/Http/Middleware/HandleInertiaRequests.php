@@ -33,6 +33,8 @@ class HandleInertiaRequests extends Middleware
                     'is_super_admin' => $user->is_super_admin,
                     'is_guest' => (bool) $user->is_guest,
                     'is_portal' => $user->isPortal(),
+                    'is_contractor' => ! $user->is_guest && $user->isContractor(),
+                    'sidebar_collapsed' => (bool) $user->sidebar_collapsed,
                 ] : null,
                 'permissions' => $user ? ($user->is_super_admin ? ['*' => 'all'] : $user->permissionMap()) : [],
             ],

@@ -11,12 +11,12 @@ use App\Services\ActivityLogger;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
-/** Weekly timesheets (Saturday to Friday): submit, approve or reject; submitted and approved weeks are locked. */
+/** Weekly timesheets (the week starts on the day set in the HR settings): submit, approve or reject; submitted and approved weeks are locked. */
 class Timesheets
 {
     public static function weekStart(Carbon|string $date): Carbon
     {
-        return Carbon::parse($date)->startOfWeek(Carbon::SATURDAY)->startOfDay();
+        return \App\Services\Hr\Schedule::weekStart($date);
     }
 
     public static function for(int $userId, Carbon|string $date): Timesheet
@@ -48,13 +48,54 @@ class Timesheets
         }
         $ts->forceFill(['status' => 'submitted', 'submitted_at' => now(), 'note' => $note, 'decided_by' => null, 'decided_at' => null])->save();
         ActivityLogger::log('timesheets.submitted', $ts, "{$user->name} أرسل ساعات أسبوع {$ts->week_start->toDateString()} للاعتماد");
-        foreach (User::where('is_active', true)->get() as $approver) {
-            if ($approver->id !== $user->id && self::canApprove($approver, $user)) {
+        // Nobody approves the system admin's week: it is approved as it is sent.
+        if ($user->is_super_admin) {
+            $ts->forceFill(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()])->save();
+            ActivityLogger::log('timesheets.approve', $ts, "اعتُمد تلقائياً جدول ساعات مدير النظام لأسبوع {$ts->week_start->toDateString()}");
+
+            return $ts;
+        }
+        foreach (self::approvers($user) as $approver) {
+            {
                 $approver->notify(new TaskNotification(['kind' => 'timesheet.submitted', 'title' => "{$user->name} أرسل جدول ساعات أسبوع {$ts->week_start->toDateString()}", 'url' => '/tasks/timesheets']));
             }
         }
 
         return $ts;
+    }
+
+    /** Active people who may approve this person's week. @return \Illuminate\Support\Collection<int, User> */
+    public static function approvers(User $owner): \Illuminate\Support\Collection
+    {
+        return User::where('is_active', true)->where('is_guest', false)->whereKeyNot($owner->id)->orderBy('name')->get()
+            ->filter(fn (User $a) => self::canApprove($a, $owner))->values();
+    }
+
+    /**
+     * On the last working day of the week (16:00 by the scheduler): remind everyone who logged time this week
+     * and has not sent it yet. One reminder per week.
+     */
+    public static function remindToSubmit(?Carbon $now = null): int
+    {
+        $now ??= now();
+        if (! $now->isSameDay(\App\Services\Hr\Schedule::lastWorkDayOfWeek($now))) {
+            return 0;
+        }
+        $start = self::weekStart($now);
+        $sent = 0;
+        $ids = TimeEntry::whereBetween('started_at', [$start, $start->copy()->addDays(6)->endOfDay()])->distinct()->pluck('user_id');
+        foreach (User::whereIn('id', $ids)->where('is_active', true)->get() as $u) {
+            if (self::for($u->id, $start)->isLocked()) {
+                continue;
+            }
+            if ($u->notifications()->where('data->kind', 'timesheet.remind')->where('created_at', '>=', $start)->exists()) {
+                continue;
+            }
+            $u->notify(new TaskNotification(['kind' => 'timesheet.remind', 'title' => 'آخر يوم في الأسبوع: راجع ساعاتك وأرسلها للاعتماد', 'url' => '/my-work/time?week='.$start->toDateString()]));
+            $sent++;
+        }
+
+        return $sent;
     }
 
     public static function decide(Timesheet $ts, User $approver, string $decision, ?string $note = null): Timesheet

@@ -131,6 +131,8 @@ class ProjectController extends Controller
             'changeRequests.creator:id,name', 'changeRequests.decider:id,name',
         ]);
         $seeBudget = $this->canSeeBudget($user);
+        // Hourly cost, labor cost and margins: only with «عرض التكاليف الداخلية والربحية» (a project manager sees the agreed value and the hours).
+        $seeCosts = $seeBudget && $user->seesCosts();
         $log = ActivityLog::with('user:id,name')->where('subject_type', 'project')->where('subject_id', $project->id)->latest('id')->limit(50)->get();
         $approved = $project->changeRequests->where('status', 'approved');
 
@@ -147,7 +149,7 @@ class ProjectController extends Controller
                 'approved_cost' => $seeBudget ? round($approved->sum(fn ($c) => (float) $c->cost_impact), 2) : null,
                 'approved_days' => (int) $approved->sum('days_impact'),
                 // Logged hours feed the project's actual cost (minutes x the person's hourly cost, USD).
-                'time' => (fn ($t) => [...$t, 'cost' => $seeBudget ? $t['cost'] : null, 'uncosted_minutes' => $seeBudget ? $t['uncosted_minutes'] : null])(
+                'time' => (fn ($t) => [...$t, 'cost' => $seeCosts ? $t['cost'] : null, 'uncosted_minutes' => $seeCosts ? $t['uncosted_minutes'] : null])(
                     TimeTracking::forProject($project)),
             ],
             'deliverables' => Deliverable::where('project_id', $project->id)->latest('id')->get()
@@ -195,9 +197,9 @@ class ProjectController extends Controller
             'invoices' => InvoiceLists::for($user, fn ($q) => $q->where('project_id', $project->id)),
             'invoiceStatuses' => $user->hasPermission('finance.view') ? config('finance.invoice_statuses') : (object) [],
             // Profit (revenue vs expenses and labor) and budgets: for whoever sees the project's budget.
-            'profit' => $seeBudget ? Profitability::project($project) : null,
+            'profit' => $seeCosts ? Profitability::project($project) : null,
             'budgets' => $seeBudget ? Budget::with('lines')->where('project_id', $project->id)->orderBy('period_start')->get()
-                ->map(fn ($b) => [...$b->only('id', 'name', 'alert_percent'), ...collect(Budgets::report($b))->only('planned', 'actual', 'percent')->all()]) : [],
+                ->map(fn ($b) => [...$b->only('id', 'name', 'alert_percent'), ...collect(Budgets::report($b, $seeCosts))->only('planned', 'actual', 'percent')->all()]) : [],
             'taskLists' => $user->hasPermission('tasks.view') ? $project->taskLists()
                 ->withCount(['tasks as total' => fn ($q) => $q->whereNull('parent_id'), 'tasks as done' => fn ($q) => $q->whereNull('parent_id')->whereNotNull('completed_at')])
                 ->get()->map(fn ($l) => [...$l->only('id', 'name', 'project_milestone_id'), 'total' => (int) $l->total, 'done' => (int) $l->done])->values() : null,
@@ -207,6 +209,7 @@ class ProjectController extends Controller
                 'budget' => $project->isVisibleTo($user, 'projects.manage_budget'),
                 'approve' => $project->isVisibleTo($user, 'projects.approve_changes'),
                 'see_budget' => $seeBudget,
+                'see_costs' => $seeCosts,
                 'create_invoice' => $user->hasPermission('finance.create'),
                 'manage_budgets' => Budgets::canManage($user, $project),
                 'add_expense' => $user->hasPermission('finance.expense'),

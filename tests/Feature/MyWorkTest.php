@@ -36,7 +36,7 @@ class MyWorkTest extends TestCase
             'tasks.view' => 'all', 'tasks.create' => 'all', 'tasks.edit' => 'all', 'tasks.assign' => 'all', 'tasks.track_time' => 'own',
             'projects.view' => 'all', 'crm.view' => 'all',
         ]);
-        $this->u->forceFill(['hourly_cost' => 20])->save();
+        \App\Models\Employee::for($this->u)->update(['hourly_cost' => 20]);
         $this->actingAs($this->u);
         $this->list = TaskLists::create(Client::factory()->create(['name' => 'ULFED']), null, ['name' => 'المطبوعات'], null, false);
     }
@@ -100,7 +100,7 @@ class MyWorkTest extends TestCase
         // Project page: hours for the team, cost only for people who see the budget.
         $this->get("/projects/{$project->id}")->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('project.time.minutes', 90)->where('project.time.billable_minutes', 60)->where('project.time.cost', null));
-        $boss = $this->userWith(['projects.view' => 'all', 'projects.manage_budget' => 'all']);
+        $boss = $this->userWith(['projects.view' => 'all', 'projects.manage_budget' => 'all', 'finance.view_costs' => 'all']);
         $this->actingAs($boss)->get("/projects/{$project->id}")->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('project.time.cost', 30)); // 1.5h x 20
 
@@ -108,20 +108,18 @@ class MyWorkTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->component('tasks/MyTime')->has('entries', 2)->where('totals.minutes', 90)->where('seeCost', false));
     }
 
-    public function test_hourly_cost_is_salary_data(): void
+    public function test_hourly_cost_lives_on_the_hr_record(): void
     {
         $admin = $this->userWith(['users.view' => 'all', 'users.manage' => 'all']);
-        $target = User::factory()->create(['hourly_cost' => 15]);
-        $payload = ['name' => $target->name, 'email' => $target->email, 'is_active' => true, 'permissions' => [], 'hourly_cost' => 99];
+        $target = User::factory()->create();
+        \App\Models\Employee::for($target)->update(['hourly_cost' => 15]);
 
+        // The account form no longer carries it: nothing sent there changes the cost.
         $this->actingAs($admin)->get("/admin/users/{$target->id}/edit")->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('user.hourly_cost', null)->where('canCost', false));
-        $this->actingAs($admin)->put("/admin/users/{$target->id}", $payload)->assertSessionHasNoErrors();
-        $this->assertSame('15.00', $target->fresh()->hourly_cost);
-
-        $hr = $this->userWith(['users.view' => 'all', 'users.manage' => 'all', 'hr.view_salaries' => 'all']);
-        $this->actingAs($hr)->put("/admin/users/{$target->id}", $payload)->assertSessionHasNoErrors();
-        $this->assertSame('99.00', $target->fresh()->hourly_cost);
+            ->assertInertia(fn (Assert $page) => $page->missing('user.hourly_cost')->missing('canCost'));
+        $this->actingAs($admin)->put("/admin/users/{$target->id}", ['name' => $target->name, 'email' => $target->email, 'is_active' => true, 'permissions' => [], 'hourly_cost' => 99])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('15.00', $target->fresh()->hourlyCost());
         $this->assertArrayNotHasKey('hourly_cost', $target->fresh()->toArray());
     }
 

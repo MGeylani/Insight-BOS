@@ -4,10 +4,11 @@ import { useForm } from '@inertiajs/vue3';
 import Modal from '@/components/Modal.vue';
 import Field from '@/components/Field.vue';
 import Btn from '@/components/Btn.vue';
+import Toggle from '@/components/Toggle.vue';
 
 const open = defineModel({ type: Boolean, default: false });
 const props = defineProps({ list: Object, clientId: Number, projectId: Number, milestones: { type: Array, default: () => [] }, templates: { type: Array, default: () => [] } });
-const form = useForm({ name: '', description: '', project_milestone_id: null, scheme_template_id: null });
+const form = useForm({ name: '', description: '', project_milestone_id: null, scheme_template_id: null, auto_shift: true });
 watch(open, (v) => {
     if (!v) return;
     form.clearErrors();
@@ -15,10 +16,11 @@ watch(open, (v) => {
     form.description = props.list?.description ?? '';
     form.project_milestone_id = props.list?.milestone_id ?? null;
     form.scheme_template_id = props.templates[0]?.id ?? null;
+    form.auto_shift = props.list?.auto_shift ?? true;
 });
 function save() {
     const opts = { preserveScroll: true, onSuccess: () => (open.value = false) };
-    if (props.list) form.transform((d) => ({ name: d.name, description: d.description, project_milestone_id: d.project_milestone_id })).put(`/tasks/lists/${props.list.id}`, opts);
+    if (props.list) form.transform((d) => ({ name: d.name, description: d.description, project_milestone_id: d.project_milestone_id, auto_shift: d.auto_shift })).put(`/tasks/lists/${props.list.id}`, opts);
     else form.transform((d) => ({ ...d, client_id: props.clientId, project_id: props.projectId })).post('/tasks/lists', opts);
 }
 </script>
@@ -36,6 +38,7 @@ function save() {
                 <select id="tl-t" v-model="form.scheme_template_id" class="field-input"><option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option></select>
             </Field>
             <Field label="وصف" id="tl-d" :error="form.errors.description"><textarea id="tl-d" v-model="form.description" rows="2" class="field-input" /></Field>
+            <Toggle v-if="list" v-model="form.auto_shift" label="تحريك المهام التابعة تلقائياً عند تغيير موعد مهمة تنتظرها" />
         </div>
         <template #footer>
             <Btn variant="secondary" @click="open = false">إلغاء</Btn>

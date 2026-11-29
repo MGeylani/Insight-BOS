@@ -366,7 +366,9 @@ class Deliverables
     {
         $ids = self::contractIds($project);
 
-        return $ids ? Contract::whereIn('id', $ids)->whereNotNull('revision_rounds')->orderByDesc('id')->value('revision_rounds') : null;
+        // No contract, or a contract that does not say: the agency's default number of rounds.
+        return ($ids ? Contract::whereIn('id', $ids)->whereNotNull('revision_rounds')->orderByDesc('id')->value('revision_rounds') : null)
+            ?? config('portal.default_revision_rounds');
     }
 
     private static function assertOpen(Deliverable $del): void

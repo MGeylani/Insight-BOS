@@ -172,7 +172,7 @@ const destroy = () => confirm(`أرشفة المشروع ${p.value.name}؟`) && 
                         <div v-if="p.completed_at" class="text-xs text-emerald-700">اكتمل {{ formatDate(p.completed_at) }}</div>
                     </dl>
                 </div>
-                <ProjectProfit v-if="profit" :profit="profit" :budgets="budgets" :project-id="p.id" :can-budget="can.manage_budgets" :can-expense="can.add_expense" />
+                <ProjectProfit v-if="profit || can.see_budget" :profit="profit" :budgets="budgets" :project-id="p.id" :can-budget="can.manage_budgets" :can-expense="can.add_expense" />
                 <InvoiceList v-if="invoiceStatuses.draft" :invoices="invoices" :statuses="invoiceStatuses"
                     :create-href="can.create_invoice ? `/finance/invoices/create?project_id=${p.id}` : null" />
                 <div v-if="taskLists" class="card p-5">

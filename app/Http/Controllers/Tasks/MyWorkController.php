@@ -55,7 +55,7 @@ class MyWorkController extends Controller
                     'id' => $r->id, 'note' => $r->note, 'remind_at' => $r->remind_at->format('Y-m-d\TH:i'), 'sent' => $r->sent_at !== null,
                     'task' => $r->task ? ['id' => $r->task->id, 'code' => $r->task->code(), 'title' => $r->task->title] : null,
                 ]),
-            'week' => TimeTracking::totals(TimeEntry::where('user_id', $user->id)->whereBetween('started_at', [today()->startOfWeek(Carbon::SATURDAY), today()->endOfWeek(Carbon::FRIDAY)])),
+            'week' => TimeTracking::totals(TimeEntry::where('user_id', $user->id)->whereBetween('started_at', [\App\Services\Hr\Schedule::weekStart(), \App\Services\Hr\Schedule::weekEnd()])),
             'appointments' => CrmActivity::where('user_id', $user->id)->whereNull('completed_at')->whereDate('due_at', today())->orderBy('due_at')->get()
                 ->map(fn ($a) => ['id' => $a->id, 'title' => $a->title, 'type' => $a->type, 'due_at' => $a->due_at?->format('Y-m-d\TH:i')]),
             'statuses' => [],
@@ -103,14 +103,16 @@ class MyWorkController extends Controller
             abort_unless($user->permissionScope('tasks.track_time') === 'all', 403);
             $who = User::findOrFail($request->integer('user'));
         }
-        $start = ($request->date('week') ?? today())->copy()->startOfWeek(Carbon::SATURDAY);
+        $start = \App\Services\Hr\Schedule::weekStart($request->date('week') ?? today());
         $end = $start->copy()->addDays(6)->endOfDay();
         $q = TimeEntry::where('user_id', $who->id)->whereBetween('started_at', [$start, $end]);
-        $seeCost = $user->hasPermission('hr.view_salaries') || $user->hasPermission('finance.view');
+        $seeCost = $user->seesCosts();
 
         return Inertia::render('tasks/MyTime', [
             'who' => $who->only('id', 'name'),
             'timesheet' => \App\Services\Tasks\Timesheets::payload(\App\Services\Tasks\Timesheets::for($who->id, $start)),
+            // Who can approve this person's week (named to the sender; a warning when nobody can).
+            'approvers' => \App\Services\Tasks\Timesheets::approvers($who)->pluck('name')->values(),
             'canApprove' => \App\Services\Tasks\Timesheets::canApprove($user, $who),
             'week' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
             'entries' => (clone $q)->with(['task:id,title,seq,client_id,project_id', 'task.client:id,task_prefix', 'project:id,name'])->orderBy('started_at')->get()

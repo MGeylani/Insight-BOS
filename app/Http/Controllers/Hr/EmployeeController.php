@@ -117,7 +117,7 @@ class EmployeeController extends Controller
                 'pay' => $salary ? [
                     'pay_type' => $employee->pay_type, 'base_salary' => $employee->base_salary !== null ? (float) $employee->base_salary : null,
                     'allowances' => $employee->allowances !== null ? (float) $employee->allowances : null, 'pay_currency' => $employee->pay_currency,
-                    'hourly_cost' => $u->hourly_cost !== null ? (float) $u->hourly_cost : null,
+                    'hourly_cost' => $employee->hourly_cost !== null ? (float) $employee->hourly_cost : null,
                 ] : null,
                 'month_minutes' => (int) (clone $month)->sum('minutes'),
                 'assets' => \App\Services\Assets\Assets::heldBy($u->id),
@@ -161,7 +161,7 @@ class EmployeeController extends Controller
                 'own_days' => (bool) $employee->user->work_days, 'work_days' => $employee->user->workDays(), 'capacity_hours' => $employee->user->capacity_hours,
                 ...($salary ? [
                     'pay_type' => $employee->pay_type, 'base_salary' => $employee->base_salary, 'allowances' => $employee->allowances,
-                    'pay_currency' => $employee->pay_currency, 'hourly_cost' => $employee->user->hourly_cost,
+                    'pay_currency' => $employee->pay_currency, 'hourly_cost' => $employee->hourly_cost,
                 ] : []),
             ],
         ]);

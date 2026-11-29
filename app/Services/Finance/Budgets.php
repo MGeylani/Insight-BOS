@@ -100,17 +100,18 @@ class Budgets
      *
      * @return array<string, mixed>
      */
-    public static function report(Budget $b): array
+    public static function report(Budget $b, bool $withLabor = true): array
     {
         $b->loadMissing('lines.category:id,name,kind');
         $cats = self::byCategory($b);
         $labor = null;
-        $lines = $b->lines->map(function (BudgetLine $l) use ($cats, $b, &$labor) {
-            $actual = $l->kind === 'labor' ? ($labor ??= self::labor($b)) : ($cats[$l->category_id] ?? 0.0);
+        $lines = $b->lines->map(function (BudgetLine $l) use ($cats, $b, &$labor, $withLabor) {
+            // Labor cost is internal: without «عرض التكاليف الداخلية» the line shows its plan only.
+            $actual = $l->kind === 'labor' ? ($withLabor ? ($labor ??= self::labor($b)) : 0.0) : ($cats[$l->category_id] ?? 0.0);
             $planned = (float) $l->planned;
 
             return [
-                'id' => $l->id, 'kind' => $l->kind, 'category' => $l->category?->only('id', 'name', 'kind'),
+                'id' => $l->id, 'kind' => $l->kind, 'actual_hidden' => $l->kind === 'labor' && ! $withLabor, 'category' => $l->category?->only('id', 'name', 'kind'),
                 'planned' => $planned, 'actual' => $actual, 'variance' => round($planned - $actual, 2),
                 'percent' => $planned > 0 ? round($actual / $planned * 100, 1) : ($actual > 0 ? 999.0 : 0.0),
             ];

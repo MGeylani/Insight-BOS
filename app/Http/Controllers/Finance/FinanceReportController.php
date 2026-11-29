@@ -33,6 +33,7 @@ class FinanceReportController extends Controller
         return Inertia::render('finance/reports/Index', [
             'params' => $p,
             'report' => $this->build($p),
+            'seeCosts' => $request->user()->seesCosts(),
             'groups' => FinanceReports::GROUPS,
             'accounts' => Account::withTrashed()->orderBy('name')->get(['id', 'name', 'currency']),
             'canExport' => $request->user()->hasPermission('finance.export'),
@@ -79,7 +80,9 @@ class FinanceReportController extends Controller
                 $section('المصاريف العامة');
                 foreach ($r['overhead'] as $row) { $line($row['label'], $row['values'], $row['total']); }
                 $line('صافي الربح', $r['totals']['net']['values'], $r['totals']['net']['total'], ['bold' => true, 'fill' => 'DCFCE7']);
-                $line('للعلم: تكلفة الساعات المسجلة', $r['totals']['labor']['values'], $r['totals']['labor']['total'], ['color' => '64748B']);
+                if ($r['totals']['labor']['total'] !== null) {
+                    $line('للعلم: تكلفة الساعات المسجلة', $r['totals']['labor']['values'], $r['totals']['labor']['total'], ['color' => '64748B']);
+                }
             } else {
                 $s->row(['رصيد أول الفترة', ...array_fill(0, count($months), null), $r['opening']], $num + ['bold' => true]);
                 $section('الداخل');
@@ -105,6 +108,10 @@ class FinanceReportController extends Controller
     private function params(Request $request): array
     {
         $type = in_array($request->input('type'), ['pnl', 'cashflow', 'profit'], true) ? $request->input('type') : 'pnl';
+        // Profitability is internal-cost data.
+        if ($type === 'profit' && ! $request->user()->seesCosts()) {
+            $type = 'pnl';
+        }
         $group = array_key_exists((string) $request->input('group'), FinanceReports::GROUPS) ? $request->input('group') : 'project';
         $from = ($request->date('from') ?? now()->startOfYear())->toDateString();
         $to = ($request->date('to') ?? today())->toDateString();
@@ -119,7 +126,13 @@ class FinanceReportController extends Controller
     private function build(array $p): array
     {
         return match ($p['type']) {
-            'pnl' => FinanceReports::pnl($p['from'], $p['to']),
+            'pnl' => (function ($r) {
+                if (! request()->user()->seesCosts()) {
+                    $r['totals']['labor'] = ['values' => array_map(fn () => null, $r['totals']['labor']['values']), 'total' => null];
+                }
+
+                return $r;
+            })(FinanceReports::pnl($p['from'], $p['to'])),
             'cashflow' => FinanceReports::cashflow($p['from'], $p['to'], $p['account']),
             default => FinanceReports::profitability($p['group'], $p['from'], $p['to']),
         };

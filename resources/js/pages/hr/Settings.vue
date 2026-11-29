@@ -28,7 +28,7 @@ const addHoliday = () => hol.transform((d) => ({ ...d, ends_on: d.ends_on || nul
 const removeHoliday = (h) => router.delete(`/hr/holidays/${h.id}`, keep);
 
 // Policy switches.
-const pol = useForm({ late_compensation: props.policy.late_compensation, deduct_lateness: props.policy.deduct_lateness, require_location: props.policy.require_location, office_ips: props.policy.office_ips.join('\n') });
+const pol = useForm({ late_compensation: props.policy.late_compensation, deduct_lateness: props.policy.deduct_lateness, require_location: props.policy.require_location, week_start: props.policy.week_start, office_ips: props.policy.office_ips.join('\n') });
 const savePolicy = () => pol.transform((d) => ({ ...d, office_ips: d.office_ips.split(/[\s,]+/).filter(Boolean) })).put('/hr/policy', keep);
 
 // Work places.
@@ -112,6 +112,11 @@ const savePrivacy = () => priv.put('/hr/privacy', keep);
                     <div><Toggle v-model="pol.late_compensation" label="تعويض التأخير" /><p class="ms-14 text-xs text-slate-500">من وصل متأخراً وأكمل ساعات الدوام كاملة (بالبقاء بعد نهايته) لا يُحسب متأخراً.</p></div>
                     <div><Toggle v-model="pol.deduct_lateness" label="خصم التأخير من رصيد الإذن الشهري" /><p class="ms-14 text-xs text-slate-500">دقائق التأخير تُخصم من أنواع الإجازة الشهرية المعلَّمة «يُخصم منه التأخير» (مثل «إذن / تأخير»).</p></div>
                     <div><Toggle v-model="pol.require_location" label="إلزام مشاركة الموقع عند التسجيل" /><p class="ms-14 text-xs text-slate-500">لا يُقيَّد التسجيل بالمكتب؛ يُقارن الموقع بأماكن عمل الموظف ويُعلَّم ما يقع خارجها.</p></div>
+                    <Field label="بداية الأسبوع" id="ws" hint="تُحسب عليه جداول الساعات و«وقتي» وبطاقات الأسبوع في لوحة القيادة.">
+                        <select id="ws" v-model="pol.week_start" class="field-input w-auto">
+                            <option v-for="(d, i) in ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']" :key="i" :value="i">{{ d }}</option>
+                        </select>
+                    </Field>
                     <Field label="تقييد بشبكة المكتب (عناوين IP)" id="ip" hint="اتركه فارغاً — تعمل مع موظفين عن بعد." :error="pol.errors['office_ips.0']">
                         <textarea id="ip" v-model="pol.office_ips" rows="2" dir="ltr" class="field-input font-mono text-sm" />
                     </Field>

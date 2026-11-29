@@ -90,7 +90,7 @@ class HrEmployeeTest extends TestCase
         $plain = $this->hr();
         $e = $this->newEmployee($plain, ['base_salary' => 900, 'hourly_cost' => 12]);
         $this->assertNull($e->base_salary);
-        $this->assertNull($e->user->fresh()->hourly_cost);
+        $this->assertNull($e->fresh()->hourly_cost);
 
         $this->actingAs($plain)->get("/hr/employees/{$e->id}")->assertInertia(fn (Assert $p) => $p->where('employee.pay', null)->where('can.salary', false));
 
@@ -102,7 +102,7 @@ class HrEmployeeTest extends TestCase
         $e->refresh();
         $this->assertSame('15.00', $e->base_salary);
         $this->assertSame('hourly', $e->pay_type);
-        $this->assertSame('15.00', $e->user->fresh()->hourly_cost);
+        $this->assertSame('15.00', $e->hourly_cost);
         $log = \App\Models\ActivityLog::where('action', 'hr.employee_updated')->latest('id')->first();
         $this->assertSame('•••', $log->changes['base_salary']['to']);
 

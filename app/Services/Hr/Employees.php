@@ -56,20 +56,14 @@ class Employees
     public static function create(array $account, array $profile, bool $canLogin, bool $onboarding, User $by, bool $canSalary): Employee
     {
         return DB::transaction(function () use ($account, $profile, $canLogin, $onboarding, $by, $canSalary) {
-            $hourly = $profile['hourly_cost'] ?? null;
-            unset($profile['hourly_cost']);
             if (! $canSalary) {
                 $profile = array_diff_key($profile, array_flip(Employee::SALARY_FIELDS));
-                $hourly = null;
             }
             // Without login the account gets a random password nobody knows; an admin can set one later.
             $user = User::create([
                 'name' => $account['name'], 'email' => $account['email'], 'phone' => $account['phone'] ?? null,
                 'password' => Str::password(24), 'is_active' => $canLogin,
             ]);
-            if ($hourly !== null) {
-                $user->forceFill(['hourly_cost' => $hourly])->save();
-            }
             if (array_key_exists('work_days', $account) || array_key_exists('capacity_hours', $account)) {
                 $user->forceFill(array_intersect_key($account, array_flip(['work_days', 'capacity_hours'])))->save();
             }
@@ -92,11 +86,8 @@ class Employees
     public static function update(Employee $e, array $account, array $profile, User $by, bool $canSalary): void
     {
         DB::transaction(function () use ($e, $account, $profile, $canSalary) {
-            $hourly = array_key_exists('hourly_cost', $profile) ? $profile['hourly_cost'] : false;
-            unset($profile['hourly_cost']);
             if (! $canSalary) {
                 $profile = array_diff_key($profile, array_flip(Employee::SALARY_FIELDS));
-                $hourly = false;
             }
             if (($profile['manager_id'] ?? null) !== null && (int) $profile['manager_id'] === $e->user_id) {
                 throw ValidationException::withMessages(['manager_id' => 'لا يمكن أن يكون الموظف مديراً لنفسه.']);
@@ -106,15 +97,12 @@ class Employees
             if (array_key_exists('work_days', $account) || array_key_exists('capacity_hours', $account)) {
                 $user->forceFill(array_intersect_key($account, array_flip(['work_days', 'capacity_hours'])));
             }
-            if ($hourly !== false) {
-                $user->forceFill(['hourly_cost' => $hourly]);
-            }
             $userChanges = $user->isDirty() ? $user->getDirty() : [];
             $user->save();
             $e->fill($profile)->save();
             $changes = ActivityLogger::diff($e);
             foreach (array_keys($userChanges) as $k) {
-                $changes[$k] = $k === 'hourly_cost' ? ['from' => '•••', 'to' => '•••'] : ['to' => $userChanges[$k]];
+                $changes[$k] = ['to' => $userChanges[$k]];
             }
             foreach (Employee::SALARY_FIELDS as $k) {
                 if (isset($changes[$k])) {

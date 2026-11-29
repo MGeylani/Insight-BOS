@@ -142,6 +142,16 @@ class Tasks
                 self::applyStatus($task, $status);
             }
 
+            // Moving the due date of a task others wait on: the screen asks «تحريك المهام التابعة؟» (default yes).
+            // A list can switch the automatic move off; server-side callers (automation, bulk) move without asking.
+            $shift = false;
+            if ($task->isDirty('due_at') && $oldDue && $task->due_at && ($task->list?->auto_shift ?? true)) {
+                $shift = (bool) ($data['shift_dependents'] ?? true);
+                if (! array_key_exists('shift_dependents', $data) && ! empty($data['ask_shift']) && ($n = Dependencies::movableDependents($task)) > 0) {
+                    throw ValidationException::withMessages(['shift' => "على هذه المهمة $n مهمة تابعة بمواعيد."]);
+                }
+            }
+
             $entry = self::describeChanges($task, $task->getDirty());
             $task->save();
             if ($entry) {
@@ -157,7 +167,7 @@ class Tasks
             }
             if ($task->wasChanged('due_at')) {
                 TaskNotifier::dueChanged($task);
-                if ($oldDue && $task->due_at) {
+                if ($shift) {
                     Dependencies::shiftDependents($task, (int) $oldDue->diffInMinutes($task->due_at, false));
                 }
             }

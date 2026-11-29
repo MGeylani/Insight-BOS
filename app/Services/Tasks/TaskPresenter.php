@@ -147,7 +147,7 @@ class TaskPresenter
             $l = TaskList::with(['client:id,name', 'project:id,name,number'])->find($id);
 
             return $l ? ['type' => 'list', 'id' => $l->id, 'name' => $l->name, 'client' => $l->client?->only('id', 'name'),
-                'project' => $l->project?->only('id', 'name', 'number'), 'milestone_id' => $l->project_milestone_id, 'description' => $l->description] : null;
+                'project' => $l->project?->only('id', 'name', 'number'), 'milestone_id' => $l->project_milestone_id, 'description' => $l->description, 'auto_shift' => (bool) $l->auto_shift] : null;
         }
         if ($id = (int) ($loc['project'] ?? 0)) {
             $p = Project::with('client:id,name')->find($id);
