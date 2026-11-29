@@ -131,7 +131,7 @@ class AssetOpsController extends Controller
 
     public function subscriptions(Request $request): Response
     {
-        $rows = Subscription::with(['vendor:id,name', 'owner:id,name'])->orderByRaw("case when status = 'active' then 0 else 1 end")->orderBy('renews_on')->get();
+        $rows = Subscription::with(['vendor:id,name', 'owner:id,name', 'renewals'])->orderByRaw("case when status = 'active' then 0 else 1 end")->orderBy('renews_on')->get();
 
         return Inertia::render('assets/Subscriptions', [
             'rows' => $rows->map(fn (Subscription $s) => [
@@ -139,7 +139,14 @@ class AssetOpsController extends Controller
                 'cost' => (float) $s->cost, 'monthly' => $s->monthly(), 'renews_on' => $s->renews_on->toDateString(),
                 'vendor' => $s->vendor?->name, 'owner' => $s->owner?->name,
                 'days' => (int) today()->diffInDays($s->renews_on, false),
+                'renewals' => $s->renewals->map(fn ($r) => [
+                    'id' => $r->id, 'from' => $r->period_start->toDateString(), 'to' => $r->period_end->toDateString(), 'cost' => (float) $r->cost,
+                    'currency' => $r->currency, 'note' => $r->note, 'expense_id' => $r->expense_id,
+                ])->values(),
             ]),
+            // Recent expenses to tie a renewal to (optional).
+            'expenses' => $request->user()->hasPermission('finance.view') ? \App\Models\Expense::latest('id')->limit(60)->get()
+                ->map(fn ($e) => ['id' => $e->id, 'label' => trim(($e->number ?: '#'.$e->id).' · '.mb_substr((string) $e->description, 0, 40).' · '.(float) $e->amount.' '.$e->currency)]) : [],
             'costs' => AssetOperations::costs(),
             'vendors' => Vendor::orderBy('name')->get(['id', 'name']),
             'people' => User::where('is_active', true)->where('is_guest', false)->orderBy('name')->get(['id', 'name']),
@@ -168,9 +175,24 @@ class AssetOpsController extends Controller
 
     public function renewSubscription(Request $request, Subscription $subscription): RedirectResponse
     {
-        AssetOperations::renew($subscription);
+        $data = $request->validate([
+            'cost' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+            'currency' => ['nullable', 'exists:currencies,code'],
+            'period_end' => ['nullable', 'date'],
+            'expense_id' => ['nullable', 'exists:expenses,id'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+        AssetOperations::renew($subscription, $data, $request->user());
 
-        return back()->with('success', "التجديد القادم {$subscription->renews_on->toDateString()}.");
+        return back()->with('success', "سُجّل التجديد. التجديد القادم {$subscription->renews_on->toDateString()}.");
+    }
+
+    /** Remove the latest renewal: the renewal date goes back. */
+    public function destroyRenewal(Request $request, \App\Models\SubscriptionRenewal $renewal): RedirectResponse
+    {
+        AssetOperations::deleteRenewal($renewal);
+
+        return back()->with('success', 'حُذف التجديد وعاد موعد التجديد السابق.');
     }
 
     /** @return \Illuminate\Support\Collection<int, array<string, mixed>> */

@@ -285,7 +285,7 @@ class Widgets
 
     private static function cardAttendance(User $u): array
     {
-        $people = Employees::visibleUsers($u, ['hr.view']);
+        $people = Employees::visibleUsers($u, ['hr.view'], true);
         $days = Attendance::days($people, today(), today());
         $counts = ['present' => 0, 'late' => 0, 'absent' => 0, 'leave' => 0, 'off' => 0, 'pending' => 0];
         $late = [];

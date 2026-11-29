@@ -500,6 +500,9 @@ Route::middleware('auth')->group(function () {
         Route::post('reviews', [ReviewController::class, 'store'])->name('reviews.store');
         Route::post('review-cycles', [ReviewController::class, 'storeCycle'])->name('review-cycles.store');
         Route::post('review-cycles/{cycle}/toggle', [ReviewController::class, 'closeCycle'])->name('review-cycles.toggle');
+        Route::post('review-templates', [ReviewController::class, 'saveTemplate'])->name('reviews.templates.store');
+        Route::put('review-templates/{template}', [ReviewController::class, 'saveTemplate'])->name('reviews.templates.update');
+        Route::delete('review-templates/{template}', [ReviewController::class, 'destroyTemplate'])->name('reviews.templates.destroy');
         Route::get('reviews/{review}', [ReviewController::class, 'show'])->name('reviews.show');
         Route::put('reviews/{review}', [ReviewController::class, 'update'])->name('reviews.update');
         Route::post('reviews/{review}/goals', [ReviewController::class, 'storeGoal'])->name('reviews.goals.store');
@@ -590,6 +593,7 @@ Route::middleware('auth')->group(function () {
             Route::post('subscriptions', [AssetOpsController::class, 'storeSubscription'])->name('subscriptions.store');
             Route::put('subscriptions/{subscription}', [AssetOpsController::class, 'updateSubscription'])->name('subscriptions.update');
             Route::post('subscriptions/{subscription}/renew', [AssetOpsController::class, 'renewSubscription'])->name('subscriptions.renew');
+            Route::delete('subscription-renewals/{renewal}', [AssetOpsController::class, 'destroyRenewal'])->name('subscriptions.renewals.destroy');
         });
         Route::middleware('can:assets.assign')->group(function () {
             Route::post('{asset}/assign', [AssetController::class, 'assign'])->name('assign');

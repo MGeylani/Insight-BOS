@@ -93,6 +93,9 @@ class Attendance
     /** @param array<string, mixed>|null $geo */
     public static function checkIn(User $user, ?string $ip, ?array $geo = null): AttendanceSession
     {
+        if (! $user->keepsHours()) {
+            throw ValidationException::withMessages(['attendance' => 'المتعاقدون لا يسجّلون حضوراً.']);
+        }
         self::closeStale($user);
         if (self::open($user)) {
             throw ValidationException::withMessages(['attendance' => 'أنت مسجّل حضور بالفعل.']);
@@ -170,9 +173,11 @@ class Attendance
                 $minutes = (int) $day->sum(fn ($s) => $s->minutes());
                 $start = Carbon::parse("$date {$sch->start_time}");
                 $end = Carbon::parse("$date {$sch->end_time}");
-                $lateMin = $first && $workDay && ! ($leave?->half_day) && $first->gt($start->copy()->addMinutes($sch->grace_minutes))
+                // A half day at the start of the day cancels lateness, at its end early leave; one at a set time cancels neither.
+                $halfAt = $leave?->half_day ? ($leave->half_part ?: 'start') : null;
+                $lateMin = $first && $workDay && $halfAt !== 'start' && $first->gt($start->copy()->addMinutes($sch->grace_minutes))
                     ? (int) floor($start->diffInSeconds($first) / 60) : 0;
-                $earlyMin = $lastOut && ! $open && $workDay && ! ($leave?->half_day) && $lastOut->lt($end) ? (int) floor($lastOut->diffInSeconds($end) / 60) : 0;
+                $earlyMin = $lastOut && ! $open && $workDay && $halfAt !== 'end' && $lastOut->lt($end) ? (int) floor($lastOut->diffInSeconds($end) / 60) : 0;
                 $compensated = $compensate && $lateMin > 0 && $minutes >= $sch->dayMinutes();
                 $out[$p->id][$date] = [
                     'date' => $date,
@@ -188,7 +193,8 @@ class Attendance
                     'late_minutes' => $compensated ? 0 : $lateMin,
                     'compensated' => $compensated,
                     'early_minutes' => $compensated ? 0 : $earlyMin,
-                    'leave' => $leave ? ['name' => $leave->type?->name, 'color' => $leave->type?->color, 'half' => $leave->half_day] : null,
+                    'leave' => $leave ? ['name' => $leave->type?->name, 'color' => $leave->type?->color, 'half' => $leave->half_day, 'half_part' => $halfAt,
+                        'from' => $halfAt === 'time' ? $leave->start_time : null, 'to' => $halfAt === 'time' ? $leave->end_time : null] : null,
                     'permission' => $permission ? ['name' => $permission->type?->name, 'from' => $permission->start_time, 'to' => $permission->end_time] : null,
                     'absent' => $workDay && ! $first && ! $leave && $d->lt(today()),
                     'sessions' => $day->map(fn ($s) => [

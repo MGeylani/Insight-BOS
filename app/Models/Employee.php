@@ -22,7 +22,7 @@ class Employee extends Model
     protected $fillable = [
         'user_id', 'employee_no', 'job_title', 'department_id', 'manager_id', 'employment_type', 'status', 'hire_date', 'end_date', 'end_reason',
         'work_location', 'personal_email', 'address', 'emergency_name', 'emergency_phone', 'skills', 'notes',
-        'pay_type', 'base_salary', 'allowances', 'pay_currency', 'hourly_cost', 'created_by',
+        'pay_type', 'base_salary', 'allowances', 'pay_currency', 'hourly_cost', 'vendor_id', 'created_by',
     ];
 
     protected function casts(): array
@@ -50,6 +50,12 @@ class Employee extends Model
     public function manager(): BelongsTo
     {
         return $this->belongsTo(User::class, 'manager_id');
+    }
+
+    /** The vendor a contractor is paid through in finance. */
+    public function vendor(): BelongsTo
+    {
+        return $this->belongsTo(Vendor::class)->withTrashed();
     }
 
     public function checklists(): HasMany

@@ -21,7 +21,7 @@ class AttendanceController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
-        $people = Employees::visibleUsers($user);
+        $people = Employees::visibleUsers($user, ['hr.view'], true);
         $date = Carbon::parse($request->query('date') ?: today())->min(today());
         $month = SelfServiceController::month($request->query('month'));
         $monthEnd = $month->copy()->endOfMonth()->min(today());

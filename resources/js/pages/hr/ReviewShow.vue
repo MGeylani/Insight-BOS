@@ -36,8 +36,8 @@ const metricCards = [
     ['قابلة للفوترة', m.billable_pct === null ? '—' : m.billable_pct + '%'],
     ['مهام منجزة', m.tasks_done],
     ['في الموعد', m.on_time_pct === null ? '—' : m.on_time_pct + '%'],
-    ['أيام تأخير', m.late_days],
-    ['أيام غياب', m.absent_days],
+    // Contractors keep no hours: no lateness or absence cards for them.
+    ...(m.late_days === null ? [] : [['أيام تأخير', m.late_days], ['أيام غياب', m.absent_days]]),
     ['تقييم سجل العمل', m.work_log_rating ?? '—'],
 ];
 </script>

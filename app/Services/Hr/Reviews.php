@@ -23,14 +23,18 @@ use Illuminate\Validation\ValidationException;
 class Reviews
 {
     /** @param array{name: string, period_start: string, period_end: string, due_date?: ?string} $data */
-    public static function openCycle(array $data, bool $freelancers, User $by): ReviewCycle
+    /**
+     * @param  array{default?: ?int, departments?: array<int, int>, users?: array<int, int>}  $forms  review templates: one for everyone,
+     *                                                                                                 or per department / person (id => template id)
+     */
+    public static function openCycle(array $data, bool $freelancers, User $by, array $forms = []): ReviewCycle
     {
         if (Carbon::parse($data['period_end'])->lt(Carbon::parse($data['period_start']))) {
             throw ValidationException::withMessages(['period_end' => 'نهاية الفترة قبل بدايتها.']);
         }
         Employees::syncMissing();
 
-        return DB::transaction(function () use ($data, $freelancers, $by) {
+        return DB::transaction(function () use ($data, $freelancers, $by, $forms) {
             $cycle = ReviewCycle::create($data + ['status' => 'open', 'created_by' => $by->id]);
             $staff = Employee::with('user')->where('status', '!=', 'left')
                 ->whereHas('user', fn ($q) => $q->where('is_guest', false)->where('is_active', true))
@@ -39,7 +43,7 @@ class Reviews
                 self::create($e->user, [
                     'title' => $cycle->name, 'period_start' => $data['period_start'], 'period_end' => $data['period_end'],
                     'reviewer_id' => $e->manager_id ?? ($e->user_id === $by->id ? null : $by->id),
-                ], $by, $cycle);
+                ], $by, $cycle, self::template($forms['users'][$e->user_id] ?? $forms['departments'][$e->department_id ?? 0] ?? $forms['default'] ?? null));
             }
             ActivityLogger::log('hr.review_cycle_opened', null, "فتح دورة التقييم «{$cycle->name}» ({$staff->count()} موظف)");
 
@@ -48,16 +52,45 @@ class Reviews
     }
 
     /** @param array{title: string, period_start: string, period_end: string, reviewer_id?: ?int} $data */
-    public static function create(User $user, array $data, User $by, ?ReviewCycle $cycle = null): PerformanceReview
+    private static function template(mixed $id): ?\App\Models\ReviewTemplate
+    {
+        return $id ? \App\Models\ReviewTemplate::find((int) $id) : null;
+    }
+
+    /** Create or change a reusable review form. @param array{name: string, description?: ?string, items: list<array<string, mixed>>} $data */
+    public static function saveTemplate(?\App\Models\ReviewTemplate $t, array $data, User $by): \App\Models\ReviewTemplate
+    {
+        $items = collect($data['items'] ?? [])->map(fn ($i) => [
+            'title' => trim((string) ($i['title'] ?? '')), 'target' => ($i['target'] ?? '') !== '' ? (string) $i['target'] : null, 'weight' => max(1, min(10, (int) ($i['weight'] ?? 1))),
+        ])->filter(fn ($i) => $i['title'] !== '')->values()->all();
+        if (! $items) {
+            throw ValidationException::withMessages(['items' => 'أضف عنصراً واحداً على الأقل.']);
+        }
+        $t ??= new \App\Models\ReviewTemplate(['created_by' => $by->id]);
+        $t->fill(['name' => $data['name'], 'description' => $data['description'] ?? null, 'items' => $items])->save();
+        ActivityLogger::log('hr.review_template_saved', null, "نموذج التقييم «{$t->name}» (".count($items).' عنصر)');
+
+        return $t;
+    }
+
+    /** @param array{title: string, period_start: string, period_end: string, reviewer_id?: ?int} $data */
+    public static function create(User $user, array $data, User $by, ?ReviewCycle $cycle = null, ?\App\Models\ReviewTemplate $form = null): PerformanceReview
     {
         if (($data['reviewer_id'] ?? null) === $user->id) {
             throw ValidationException::withMessages(['reviewer_id' => 'لا يقيّم الموظف نفسه.']);
         }
         $r = PerformanceReview::create($data + ['user_id' => $user->id, 'review_cycle_id' => $cycle?->id, 'status' => 'draft', 'created_by' => $by->id]);
-        // Ongoing goals carry over from the person's previous review (without scores).
-        $last = PerformanceReview::with('goals')->where('user_id', $user->id)->whereKeyNot($r->id)->latest('period_end')->first();
-        foreach ($last?->goals ?? [] as $i => $g) {
-            $r->goals()->create(['title' => $g->title, 'target' => $g->target, 'weight' => $g->weight, 'sort' => $i]);
+        if ($form) {
+            // A copy of the form's items: editable in this review without touching the form.
+            foreach ($form->items as $i => $item) {
+                $r->goals()->create(['title' => $item['title'], 'target' => $item['target'] ?? null, 'weight' => $item['weight'] ?? 1, 'sort' => $i]);
+            }
+        } else {
+            // Ongoing goals carry over from the person's previous review (without scores).
+            $last = PerformanceReview::with('goals')->where('user_id', $user->id)->whereKeyNot($r->id)->latest('period_end')->first();
+            foreach ($last?->goals ?? [] as $i => $g) {
+                $r->goals()->create(['title' => $g->title, 'target' => $g->target, 'weight' => $g->weight, 'sort' => $i]);
+            }
         }
         $user->notify(new TaskNotification(['kind' => 'hr.review', 'title' => "تقييم أداء جديد: {$r->title} — أضف تقييمك الذاتي", 'url' => "/hr/reviews/{$r->id}"]));
         if ($r->reviewer && $r->reviewer_id !== $by->id) {
@@ -165,8 +198,12 @@ class Reviews
             ->whereIn('tasks.id', fn ($q) => $q->select('task_id')->from('task_assignees')->where('user_id', $u->id))->get(['id', 'due_at', 'due_has_time', 'completed_at']);
         $withDue = $done->whereNotNull('due_at');
         $onTime = $withDue->filter(fn ($t) => $t->completed_at->lte($t->due_has_time ? $t->due_at : $t->due_at->copy()->endOfDay()))->count();
-        $days = Attendance::days(collect([$u]), $from, $to->copy()->min(today()));
-        $att = Attendance::totals($days[$u->id] ?? []);
+        // Contractors keep no hours: no lateness or absence for them.
+        $att = ['late' => null, 'absent' => null];
+        if ($u->keepsHours()) {
+            $days = Attendance::days(collect([$u]), $from, $to->copy()->min(today()));
+            $att = Attendance::totals($days[$u->id] ?? []);
+        }
         $logs = fn () => WorkLog::where('user_id', $u->id)->whereDate('date', '>=', $from->toDateString())->whereDate('date', '<=', $to->toDateString());
         $ratings = $logs()->whereNotNull('rating');
 

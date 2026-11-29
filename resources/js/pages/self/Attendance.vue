@@ -73,7 +73,7 @@ const go = (m) => router.get('/self/attendance', { month: m }, { preserveState: 
                             <td class="num">{{ d.open ? 'حاضر' : d.last_out || '—' }}</td>
                             <td class="num">{{ d.minutes ? hoursLabel(d.minutes) : '—' }}</td>
                             <td class="space-x-1 space-x-reverse">
-                                <Badge v-if="d.leave" tone="sky">{{ d.leave.name }}</Badge>
+                                <Badge v-if="d.leave" tone="sky">{{ d.leave.name }}<template v-if="d.leave.half"> · نصف يوم ({{ { start: 'بداية الدوام', end: 'نهاية الدوام', time: `${d.leave.from}–${d.leave.to}` }[d.leave.half_part ?? 'start'] }})</template></Badge>
                                 <Badge v-if="d.holiday" tone="sky">{{ d.holiday }}</Badge>
                                 <Badge v-if="d.late" tone="amber">تأخير {{ d.late_minutes }} د</Badge>
                                 <Badge v-if="d.compensated" tone="green">عوّض التأخير</Badge>

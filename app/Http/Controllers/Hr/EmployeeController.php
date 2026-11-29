@@ -109,6 +109,9 @@ class EmployeeController extends Controller
                     ...$u->only('id', 'name', 'email', 'phone', 'is_active', 'is_super_admin'),
                     'last_login_at' => $u->last_login_at?->toIso8601String(),
                     'capacity_hours' => $u->capacity_hours, 'work_days' => $u->workDays(), 'own_days' => (bool) $u->work_days,
+                    // The dated history of the person's own days (empty days = the company's from that date).
+                    'day_schedules' => \App\Services\Hr\Schedule::userRows($u)->map(fn ($s) => ['from' => $s->effective_from->toDateString(), 'days' => $s->work_days])->values(),
+                    'vendor' => $employee->vendor?->only('id', 'name'), 'contractor' => $employee->employment_type === 'freelancer',
                 ],
                 'teams' => Team::where('leader_id', $u->id)->orWhereHas('members', fn ($q) => $q->where('users.id', $u->id))->get(['id', 'name', 'leader_id'])
                     ->map(fn (Team $t) => ['id' => $t->id, 'name' => $t->name, 'leader' => $t->leader_id === $u->id]),
@@ -159,6 +162,7 @@ class EmployeeController extends Controller
                 'hire_date' => $employee->hire_date?->toDateString(),
                 'name' => $employee->user->name, 'email' => $employee->user->email, 'phone' => $employee->user->phone,
                 'own_days' => (bool) $employee->user->work_days, 'work_days' => $employee->user->workDays(), 'capacity_hours' => $employee->user->capacity_hours,
+                'work_days_from' => today()->toDateString(), 'vendor_id' => $employee->vendor_id,
                 ...($salary ? [
                     'pay_type' => $employee->pay_type, 'base_salary' => $employee->base_salary, 'allowances' => $employee->allowances,
                     'pay_currency' => $employee->pay_currency, 'hourly_cost' => $employee->hourly_cost,
@@ -182,7 +186,9 @@ class EmployeeController extends Controller
         $data = $request->validate(['end_date' => ['required', 'date'], 'reason' => ['required', 'string', 'max:255']]);
         Employees::terminate($employee, $data['end_date'], $data['reason'], $request->user());
 
-        return back()->with('success', 'سُجّل انتهاء الخدمة وأُوقف دخوله إلى النظام.');
+        return back()->with('success', \Illuminate\Support\Carbon::parse($data['end_date'])->lt(today())
+            ? 'سُجّل انتهاء الخدمة وأُوقف دخوله إلى النظام.'
+            : 'سُجّل آخر يوم عمل. يبقى دخوله حتى نهاية ذلك اليوم ويتوقف تلقائياً صباح اليوم التالي.');
     }
 
     public function reinstate(Request $request, Employee $employee): RedirectResponse
@@ -219,6 +225,7 @@ class EmployeeController extends Controller
             'currencies' => \App\Models\Currency::where('is_active', true)->orderByDesc('is_base')->pluck('code'),
             'vocab' => self::vocab(),
             'can' => ['salary' => $user->hasPermission('hr.view_salaries')],
+            'vendors' => \App\Models\Vendor::orderBy('name')->get(['id', 'name']),
         ];
     }
 
@@ -250,12 +257,18 @@ class EmployeeController extends Controller
             'pay_currency' => ['nullable', 'exists:currencies,code'],
             'hourly_cost' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'own_days' => ['boolean'],
+            'work_days_from' => ['nullable', 'date'],
+            'vendor_id' => ['nullable', 'exists:vendors,id'],
             'work_days' => ['array', 'max:7'],
             'work_days.*' => ['integer', 'between:0,6'],
             'capacity_hours' => ['nullable', 'numeric', 'min:0', 'max:24'],
         ]);
         $profile = array_intersect_key($d, array_flip(['job_title', 'department_id', 'manager_id', 'employment_type', 'hire_date', 'work_location',
             'personal_email', 'address', 'emergency_name', 'emergency_phone', 'notes', 'base_salary', 'allowances', 'hourly_cost']));
+        // A contractor is paid through a vendor; other people have none.
+        if ($request->has('vendor_id') || ($d['employment_type'] ?? null) !== 'freelancer') {
+            $profile['vendor_id'] = ($d['employment_type'] ?? null) === 'freelancer' ? ($d['vendor_id'] ?? null) : null;
+        }
         $profile['skills'] = array_values(array_unique(array_filter(array_map('trim', $d['skills'] ?? []))));
         foreach (['pay_type', 'pay_currency'] as $k) {
             if (! empty($d[$k])) {
@@ -270,6 +283,7 @@ class EmployeeController extends Controller
             'account' => ['name' => $d['name'], 'email' => $d['email'], 'phone' => $d['phone'] ?? null]
                 // Own working days only when ticked; otherwise the company schedule applies.
                 + ($request->has('own_days') ? ['work_days' => ($d['own_days'] ?? false) && ! empty($d['work_days']) ? array_values(array_unique(array_map('intval', $d['work_days']))) : null] : [])
+                + ($request->has('own_days') ? ['work_days_from' => $d['work_days_from'] ?? null] : [])
                 + (isset($d['capacity_hours']) ? ['capacity_hours' => (float) $d['capacity_hours']] : []),
             'profile' => $profile,
             'can_login' => (bool) ($d['can_login'] ?? true),

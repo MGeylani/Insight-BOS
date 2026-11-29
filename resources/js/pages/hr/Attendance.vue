@@ -134,7 +134,7 @@ const geoTitle = (g) => (g.place ? `${g.place} — ${g.distance} م` : 'لا أ�
                                             <button type="button" class="text-slate-300 opacity-0 hover:text-red-600 group-hover:opacity-100" @click="remove(x)"><Trash2 class="size-3.5" /></button>
                                         </template>
                                     </div>
-                                    <Badge v-if="d.leave" tone="sky">{{ d.leave.name }}</Badge>
+                                    <Badge v-if="d.leave" tone="sky">{{ d.leave.name }}<template v-if="d.leave.half"> · نصف يوم ({{ { start: 'بداية الدوام', end: 'نهاية الدوام', time: `${d.leave.from}–${d.leave.to}` }[d.leave.half_part ?? 'start'] }})</template></Badge>
                                     <Badge v-if="d.absent" tone="red">غياب</Badge>
                                     <Badge v-if="d.holiday" tone="sky">{{ d.holiday }}</Badge>
                                     <Badge v-if="d.late" tone="amber">تأخير {{ d.late_minutes }} د</Badge>

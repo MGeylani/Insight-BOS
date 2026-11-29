@@ -19,9 +19,13 @@ use Inertia\Response;
 /** Every staff member's own attendance, leave and daily work log. */
 class SelfServiceController extends Controller
 {
-    public function attendance(Request $request): Response
+    public function attendance(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
+        // Contractors keep no hours: no attendance, leave or lateness pages.
+        if (! $user->keepsHours()) {
+            return redirect('/my-work');
+        }
         $month = self::month($request->query('month'));
         $days = Attendance::days(collect([$user]), $month->copy()->startOfMonth(), $month->copy()->endOfMonth()->min(today()))[$user->id] ?? [];
         $open = Attendance::open($user);
@@ -51,9 +55,12 @@ class SelfServiceController extends Controller
         return $request->wantsJson() ? response()->json(['ok' => true]) : back()->with('success', 'سُجّل انصرافك.');
     }
 
-    public function leave(Request $request): Response
+    public function leave(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
+        if (! $user->keepsHours()) {
+            return redirect('/my-work');
+        }
         $on = self::month($request->query('month'));
         $on = $on->isSameMonth(today()) ? today() : $on->endOfMonth();
 
@@ -75,6 +82,7 @@ class SelfServiceController extends Controller
             'starts_on' => ['required', 'date'],
             'ends_on' => ['nullable', 'date'],
             'half_day' => ['boolean'],
+            'half_part' => ['nullable', 'in:start,end,time'],
             'start_time' => ['nullable', 'date_format:H:i'],
             'end_time' => ['nullable', 'date_format:H:i'],
             'reason' => ['nullable', 'string', 'max:1000'],
@@ -118,7 +126,7 @@ class SelfServiceController extends Controller
     public static function row(LeaveRequest $r): array
     {
         return [
-            ...$r->only('id', 'user_id', 'half_day', 'days', 'minutes', 'start_time', 'end_time', 'reason', 'status', 'decision_note'),
+            ...$r->only('id', 'user_id', 'half_day', 'half_part', 'days', 'minutes', 'start_time', 'end_time', 'reason', 'status', 'decision_note'),
             'starts_on' => $r->starts_on->toDateString(), 'ends_on' => $r->ends_on->toDateString(),
             'type' => $r->type?->name, 'color' => $r->type?->color, 'decider' => $r->decider?->name,
             'decided_at' => $r->decided_at?->toIso8601String(), 'created_at' => $r->created_at?->toIso8601String(),

@@ -41,6 +41,9 @@ class ReviewController extends Controller
                 ->map(fn ($c) => [...$c->only('id', 'name', 'status', 'reviews_count', 'done_count'), 'period_start' => $c->period_start->toDateString(),
                     'period_end' => $c->period_end->toDateString(), 'due_date' => $c->due_date?->toDateString()]),
             'cycle' => $cycle,
+            // Reusable review forms (items and weights), picked when a cycle opens or for a one-off review.
+            'templates' => \App\Models\ReviewTemplate::orderBy('name')->get(['id', 'name', 'description', 'items']),
+            'departments' => $hrAll ? \App\Models\Department::orderBy('name')->get(['id', 'name']) : [],
             'people' => $hrAll ? User::where('is_active', true)->where('is_guest', false)->orderBy('name')->get(['id', 'name'])
                 : User::whereIn('id', Employee::managedUserIds($user))->orderBy('name')->get(['id', 'name']),
             'can' => ['cycles' => $hrAll, 'create' => $hrAll || Employee::managedUserIds($user)->isNotEmpty()],
@@ -56,10 +59,40 @@ class ReviewController extends Controller
             'period_end' => ['required', 'date'],
             'due_date' => ['nullable', 'date'],
             'freelancers' => ['boolean'],
+            'template_id' => ['nullable', 'exists:review_templates,id'],
+            'department_templates' => ['nullable', 'array'],
+            'department_templates.*' => ['nullable', 'exists:review_templates,id'],
+            'user_templates' => ['nullable', 'array'],
+            'user_templates.*' => ['nullable', 'exists:review_templates,id'],
         ]);
-        $c = Reviews::openCycle(array_diff_key($data, ['freelancers' => 1]), (bool) ($data['freelancers'] ?? false), $request->user());
+        $forms = ['default' => $data['template_id'] ?? null, 'departments' => array_filter($data['department_templates'] ?? []), 'users' => array_filter($data['user_templates'] ?? [])];
+        $c = Reviews::openCycle(array_diff_key($data, array_flip(['freelancers', 'template_id', 'department_templates', 'user_templates'])), (bool) ($data['freelancers'] ?? false), $request->user(), $forms);
 
         return redirect("/hr/reviews?cycle={$c->id}")->with('success', "فُتحت الدورة وأُنشئت {$c->reviews()->count()} مراجعة.");
+    }
+
+    public function saveTemplate(Request $request, ?\App\Models\ReviewTemplate $template = null): RedirectResponse
+    {
+        abort_unless($request->user()->permissionScope('hr.edit') === 'all', 403);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'items' => ['required', 'array', 'min:1', 'max:40'],
+            'items.*.title' => ['nullable', 'string', 'max:255'],
+            'items.*.target' => ['nullable', 'string', 'max:255'],
+            'items.*.weight' => ['nullable', 'integer', 'between:1,10'],
+        ]);
+        Reviews::saveTemplate($template, $data, $request->user());
+
+        return back()->with('success', 'حُفظ نموذج التقييم.');
+    }
+
+    public function destroyTemplate(Request $request, \App\Models\ReviewTemplate $template): RedirectResponse
+    {
+        abort_unless($request->user()->permissionScope('hr.edit') === 'all', 403);
+        $template->delete();
+
+        return back()->with('success', 'حُذف النموذج. المراجعات التي نُسخت منه لا تتأثر.');
     }
 
     public function closeCycle(Request $request, ReviewCycle $cycle): RedirectResponse
@@ -80,11 +113,14 @@ class ReviewController extends Controller
             'title' => ['required', 'string', 'max:160'],
             'period_start' => ['required', 'date'],
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
+            'template_id' => ['nullable', 'exists:review_templates,id'],
         ]);
+        $form = ! empty($data['template_id']) ? \App\Models\ReviewTemplate::find($data['template_id']) : null;
+        unset($data['template_id']);
         $hrAll = $user->permissionScope('hr.edit') === 'all';
         abort_unless($hrAll || Employee::managedUserIds($user)->contains((int) $data['user_id']), 403);
         $target = User::findOrFail($data['user_id']);
-        $r = Reviews::create($target, $data + ['reviewer_id' => $target->id === $user->id ? null : $user->id], $user);
+        $r = Reviews::create($target, $data + ['reviewer_id' => $target->id === $user->id ? null : $user->id], $user, null, $form);
 
         return redirect("/hr/reviews/{$r->id}");
     }

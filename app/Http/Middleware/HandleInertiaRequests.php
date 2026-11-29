@@ -64,7 +64,7 @@ class HandleInertiaRequests extends Middleware
             },
             // Today's attendance for the header button (staff only).
             'attendance' => function () use ($user) {
-                if (! $user || $user->is_guest) {
+                if (! $user || ! $user->keepsHours()) {
                     return null;
                 }
                 $open = Attendance::open($user);

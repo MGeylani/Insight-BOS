@@ -24,6 +24,8 @@ class User extends Authenticatable
     /** @var array<string, string>|null */
     private ?array $permissionCache = null;
 
+    private ?bool $contractorMemo = null;
+
     protected function casts(): array
     {
         return [
@@ -121,7 +123,13 @@ class User extends Authenticatable
     /** Outside contractor: works on assigned tasks, no attendance, leave or lateness. */
     public function isContractor(): bool
     {
-        return Employee::where('user_id', $this->id)->value('employment_type') === 'freelancer';
+        return $this->contractorMemo ??= Employee::where('user_id', $this->id)->value('employment_type') === 'freelancer';
+    }
+
+    /** Has attendance, leave and lateness: staff, not guests and not outside contractors. */
+    public function keepsHours(): bool
+    {
+        return ! $this->is_guest && ! $this->isContractor();
     }
 
     /** Working days (0 = Sunday … 6 = Saturday). @return list<int> */

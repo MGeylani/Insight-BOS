@@ -31,6 +31,7 @@ class Schedule
     {
         app()->forgetInstance('hr.schedules');
         app()->forgetInstance('hr.holidays');
+        app()->forgetInstance('hr.user_schedules');
     }
 
     /** @return Collection<int, WorkSchedule> newest first */
@@ -58,7 +59,48 @@ class Schedule
     /** A person's working days on a date: their own days if set, else the company's. @return list<int> */
     public static function workDays(?User $user, CarbonInterface|string|null $date = null): array
     {
-        return array_map('intval', $user?->work_days ?: self::forDate($date)->work_days);
+        if ($user) {
+            $d = Carbon::parse($date ?? today())->toDateString();
+            // The person's own dated days: the row in force on the date (an empty row = back to the company's days).
+            $own = self::memo('hr.user_schedules', fn () => \App\Models\UserSchedule::orderByDesc('effective_from')->get()->groupBy('user_id'))
+                ->get($user->id)?->first(fn ($s) => $s->effective_from->toDateString() <= $d);
+            if ($own && $own->work_days) {
+                return array_map('intval', $own->work_days);
+            }
+            // No dated row at all: the days kept on the account (records older than the dated schedule).
+            if (! $own && $user->work_days && ! \App\Models\UserSchedule::where('user_id', $user->id)->exists()) {
+                return array_map('intval', $user->work_days);
+            }
+        }
+
+        return array_map('intval', self::forDate($date)->work_days);
+    }
+
+    /**
+     * Set a person's own working days from a date (null/empty = the company's days from that date).
+     * users.work_days mirrors what is in force today, for lists.
+     *
+     * @param  list<int>|null  $days
+     */
+    public static function setUserDays(User $user, ?array $days, CarbonInterface|string|null $from = null, ?int $by = null): void
+    {
+        $from = Carbon::parse($from ?? today())->toDateString();
+        $days = array_values(array_unique(array_map('intval', $days ?? [])));
+        sort($days);
+        $has = \App\Models\UserSchedule::where('user_id', $user->id)->exists();
+        if ($days || $has) {
+            $row = \App\Models\UserSchedule::where('user_id', $user->id)->whereDate('effective_from', $from)->first() ?? new \App\Models\UserSchedule(['user_id' => $user->id, 'effective_from' => $from]);
+            $row->fill(['work_days' => $days, 'created_by' => $by])->save();
+        }
+        self::flush();
+        $now = self::userRows($user)->first(fn ($s) => $s->effective_from->toDateString() <= today()->toDateString());
+        $user->forceFill(['work_days' => $now && $now->work_days ? $now->work_days : null])->save();
+    }
+
+    /** @return Collection<int, \App\Models\UserSchedule> newest first */
+    public static function userRows(User $user): Collection
+    {
+        return \App\Models\UserSchedule::where('user_id', $user->id)->orderByDesc('effective_from')->get();
     }
 
     /** A working day for this person: one of their days and not a public holiday. */

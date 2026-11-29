@@ -128,3 +128,10 @@ Artisan::command('comms:publish', function () {
 })->purpose('Publish scheduled announcements');
 
 \Illuminate\Support\Facades\Schedule::command('comms:publish')->everyFiveMinutes()->withoutOverlapping();
+
+// HR: the morning after someone's last working day their record becomes «غادر» and their login stops.
+Artisan::command('hr:offboard', function () {
+    $this->info('Offboarded '.\App\Services\Hr\Employees::offboardDue().' person(s).');
+})->purpose('Stop access for people whose last working day has passed');
+
+\Illuminate\Support\Facades\Schedule::command('hr:offboard')->dailyAt('00:20')->withoutOverlapping();
