@@ -115,6 +115,44 @@ class Expense extends Model
         return $this->hasMany(VendorPaymentAllocation::class);
     }
 
+    /** Who carries it (set at approval); none = its own project / client carries all of it. */
+    public function costAllocations(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ExpenseAllocation::class);
+    }
+
+    /** Approved expenses carried, in whole or in part, by a project or a client. */
+    public function scopeCarriedBy(Builder $q, string $col, int $id): Builder
+    {
+        return $q->where(fn ($w) => $w->where(fn ($x) => $x->where("expenses.$col", $id)->whereDoesntHave('costAllocations'))
+            ->orWhereHas('costAllocations', fn ($a) => $a->where($col, $id)));
+    }
+
+    /** The part (0–1) of this expense carried by the project or client. Needs `costAllocations` loaded for speed. */
+    public function shareOf(string $col, int $id): float
+    {
+        $rows = $this->costAllocations;
+        if ($rows->isEmpty()) {
+            return (int) $this->$col === $id ? 1.0 : 0.0;
+        }
+
+        return round($rows->where($col, $id)->sum('percent') / 100, 6);
+    }
+
+    /**
+     * The carriers of this expense as [project_id, client_id, fraction] (the company = both null).
+     *
+     * @return list<array{project_id: ?int, client_id: ?int, fraction: float}>
+     */
+    public function carriers(): array
+    {
+        if ($this->costAllocations->isEmpty()) {
+            return [['project_id' => $this->project_id, 'client_id' => $this->client_id, 'fraction' => 1.0]];
+        }
+
+        return $this->costAllocations->map(fn (ExpenseAllocation $a) => ['project_id' => $a->project_id, 'client_id' => $a->client_id, 'fraction' => $a->percent / 100])->all();
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(ExpenseCategory::class, 'category_id')->withTrashed();

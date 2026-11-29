@@ -83,9 +83,14 @@ class Expenses
         });
     }
 
-    public static function approve(Expense $e, User $by, ?string $note = null): Expense
+    /**
+     * @param  list<array{project_id?: ?int, client_id?: ?int, percent: mixed}>|null  $allocation  who carries it: the company (no project
+     *         and no client), a client / project, or several by percent. null = as entered (its own project / client).
+     */
+    public static function approve(Expense $e, User $by, ?string $note = null, ?array $allocation = null): Expense
     {
         self::assertDecider($by, $e);
+        $rows = $allocation === null ? null : self::cleanAllocation($allocation);
         if (config('finance.expense_receipt_required', true) && ! self::hasReceipt($e)) {
             throw ValidationException::withMessages(['receipt' => 'أرفق صورة الإيصال أو فاتورة المورد قبل الاعتماد.']);
         }
@@ -97,9 +102,60 @@ class Expenses
         }
 
         $e = self::decide($e, $by, 'approved', $note, 'اعتماد');
+        if ($rows !== null) {
+            self::allocate($e, $rows);
+        }
         Budgets::checkExpense($e);
 
         return $e;
+    }
+
+    /**
+     * Replace who carries an approved (or about to be approved) expense.
+     *
+     * @param  list<array{project_id: ?int, client_id: ?int, percent: float}>  $rows  already cleaned
+     */
+    public static function allocate(Expense $e, array $rows): void
+    {
+        DB::transaction(function () use ($e, $rows) {
+            $e->costAllocations()->delete();
+            // One carrier that is the expense's own project / client needs no rows.
+            if (count($rows) === 1 && (int) $rows[0]['project_id'] === (int) $e->project_id && (int) $rows[0]['client_id'] === (int) $e->client_id) {
+                return;
+            }
+            foreach ($rows as $r) {
+                $e->costAllocations()->create($r);
+            }
+        });
+        $e->unsetRelation('costAllocations');
+        $label = collect($rows)->map(fn ($r) => ($r['project_id'] ? 'مشروع #'.$r['project_id'] : ($r['client_id'] ? 'عميل #'.$r['client_id'] : 'الشركة')).' '.rtrim(rtrim(number_format($r['percent'], 2), '0'), '.').'%')->implode('، ');
+        ActivityLogger::log('finance.expense_allocated', $e, "تحميل المصروف {$e->number}: $label");
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $allocation
+     * @return list<array{project_id: ?int, client_id: ?int, percent: float}>
+     */
+    public static function cleanAllocation(array $allocation): array
+    {
+        $rows = [];
+        foreach ($allocation as $a) {
+            $percent = round((float) ($a['percent'] ?? 0), 2);
+            if ($percent <= 0) {
+                continue;
+            }
+            $project = ! empty($a['project_id']) ? \App\Models\Project::withTrashed()->find((int) $a['project_id']) : null;
+            $clientId = $project?->client_id ?? (! empty($a['client_id']) ? (int) $a['client_id'] : null);
+            if (! empty($a['project_id']) && ! $project) {
+                throw ValidationException::withMessages(['allocation' => 'مشروع غير موجود في التحميل.']);
+            }
+            $rows[] = ['project_id' => $project?->id, 'client_id' => $clientId, 'percent' => $percent];
+        }
+        if (! $rows || abs(array_sum(array_column($rows, 'percent')) - 100) > 0.01) {
+            throw ValidationException::withMessages(['allocation' => 'نسب التحميل يجب أن يكون مجموعها 100%.']);
+        }
+
+        return $rows;
     }
 
     public static function reject(Expense $e, User $by, string $reason): Expense

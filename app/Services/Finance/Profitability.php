@@ -24,14 +24,20 @@ class Profitability
     public static function project(Project $p): array
     {
         $invoices = Invoice::with('items')->where('project_id', $p->id)->where('status', 'issued')->get();
-        $expenses = Expense::with('category:id,name,kind')->approved()->where('project_id', $p->id)->get();
+        // Expenses carried by this project: its own, and the shares loaded onto it at approval.
+        $expenses = Expense::with(['category:id,name,kind', 'costAllocations'])->approved()->carriedBy('project_id', $p->id)->get();
+        $part = fn (Expense $e) => round($e->amountInBase() * $e->shareOf('project_id', $p->id), 2);
         $labor = TimeTracking::totals(TimeEntry::where('project_id', $p->id));
+        // Hours cost what the month's salary makes them cost (idle time is carried by the work done).
+        $entries = TimeEntry::where('project_id', $p->id)->whereNotNull('ended_at')->get(['id', 'user_id', 'started_at', 'minutes', 'cost_rate']);
+        $labor['cost'] = LaborCost::total($entries);
 
-        return self::summarize($invoices, $expenses, $labor) + [
+        return self::summarize($invoices, $expenses, $labor, $part) + [
             'value' => $p->budgetInBase(), // agreed value with the client
+            'estimated' => $entries->isNotEmpty() && LaborCost::estimated($entries->max('started_at')->toDateString()),
             'by_category' => $expenses->groupBy('category_id')->map(fn ($rows) => [
                 'name' => $rows->first()->category?->name, 'kind' => $rows->first()->category?->kind,
-                'usd' => round($rows->sum(fn (Expense $e) => $e->amountInBase()), 2),
+                'usd' => round($rows->sum($part), 2),
             ])->sortByDesc('usd')->values()->all(),
         ];
     }
@@ -42,13 +48,13 @@ class Profitability
      * @param  array{cost: float, minutes: int, uncosted_minutes: int}  $labor
      * @return array<string, mixed>
      */
-    public static function summarize($invoices, $expenses, array $labor): array
+    public static function summarize($invoices, $expenses, array $labor, ?callable $part = null): array
     {
         $revenue = round($invoices->sum(fn (Invoice $i) => self::netUsd($i)), 2);
         $invoiced = round($invoices->sum(fn (Invoice $i) => $i->totalInBase() ?? 0), 2);
         $collected = round(PaymentAllocation::whereIn('invoice_id', $invoices->pluck('id'))->with('invoice:id,fx_rate')->get()
             ->sum(fn ($a) => (float) $a->amount / max((float) ($a->invoice?->fx_rate ?: 1), 0.000001)), 2);
-        $exp = round($expenses->sum(fn (Expense $e) => $e->amountInBase()), 2);
+        $exp = round($expenses->sum($part ?? fn (Expense $e) => $e->amountInBase()), 2);
         $cost = round($exp + $labor['cost'], 2);
         $profit = round($revenue - $cost, 2);
 

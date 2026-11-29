@@ -121,7 +121,8 @@ const pdfUrl = computed(() => `/finance/invoices/${inv.value.id}/pdf`);
 
                     <dl class="ms-auto mt-4 max-w-xs space-y-2 text-sm">
                         <div class="flex justify-between"><dt class="text-slate-500">المجموع</dt><dd class="num">{{ formatNumber(inv.totals.subtotal) }}</dd></div>
-                        <div v-if="inv.totals.discount" class="flex justify-between"><dt class="text-slate-500">الخصم</dt><dd class="num text-red-600">- {{ formatNumber(inv.totals.discount) }}</dd></div>
+                        <div v-if="inv.totals.discount - inv.totals.invoice_discount > 0.004" class="flex justify-between"><dt class="text-slate-500">الخصم</dt><dd class="num text-red-600">- {{ formatNumber(inv.totals.discount - inv.totals.invoice_discount) }}</dd></div>
+                        <div v-if="inv.totals.invoice_discount" class="flex justify-between"><dt class="text-slate-500">خصم على الفاتورة<template v-if="inv.discount_type === 'percent'"> ({{ formatNumber(inv.discount_value) }}%)</template></dt><dd class="num text-red-600">- {{ formatNumber(inv.totals.invoice_discount) }}</dd></div>
                         <div v-if="inv.totals.tax" class="flex justify-between"><dt class="text-slate-500">الضريبة</dt><dd class="num">{{ formatNumber(inv.totals.tax) }}</dd></div>
                         <div class="flex justify-between rounded-xl bg-navy px-3 py-2 font-bold text-white"><dt>الإجمالي</dt><dd class="num">{{ money(inv.totals.total, inv.currency) }}</dd></div>
                         <template v-if="inv.paid > 0">

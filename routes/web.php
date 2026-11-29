@@ -312,6 +312,7 @@ Route::middleware('auth')->group(function () {
         Route::get('expenses/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');
         Route::put('expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
         Route::post('expenses/{expense}/approve', [ExpenseController::class, 'approve'])->name('expenses.approve');
+        Route::put('expenses/{expense}/allocation', [ExpenseController::class, 'allocate'])->name('expenses.allocate');
         Route::post('expenses/{expense}/reject', [ExpenseController::class, 'reject'])->name('expenses.reject');
         Route::post('expenses/{expense}/cancel', [ExpenseController::class, 'cancel'])->name('expenses.cancel');
         Route::post('expense-categories', [ExpenseCategoryController::class, 'store'])->name('expense-categories.store');

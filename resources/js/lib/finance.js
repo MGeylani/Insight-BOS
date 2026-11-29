@@ -18,9 +18,24 @@ export function lineAmounts(it, taxRate = 0) {
     return { gross, discount, net, tax: r2(net * Number(taxRate || 0) / 100) };
 }
 
-export function sumLines(items, taxRateOf) {
-    const t = { subtotal: 0, discount: 0, net: 0, tax: 0 };
-    items.forEach((it) => { const l = lineAmounts(it, taxRateOf(it)); t.subtotal += l.gross; t.discount += l.discount; t.net += l.net; t.tax += l.tax; });
+/**
+ * Totals of the lines. `doc` = { type: 'percent' | 'amount', value } is a discount on the whole document, shared
+ * between the lines by their value (same as App\Services\Finance\Invoices::distributeDiscount), so tax follows it.
+ */
+export function sumLines(items, taxRateOf, doc = null) {
+    const lines = items.map((it) => ({ ...lineAmounts(it, taxRateOf(it)), rate: Number(taxRateOf(it) || 0) }));
+    const base = r2(lines.reduce((s, l) => s + l.net, 0));
+    const value = Number(doc?.value || 0);
+    const docTotal = !doc || value <= 0 || base <= 0 ? 0 : doc.type === 'amount' ? Math.min(value, base) : r2(base * Math.min(value, 100) / 100);
+    let left = docTotal;
+    const lastIdx = lines.map((l) => l.net > 0).lastIndexOf(true);
+    const t = { subtotal: 0, discount: 0, invoice_discount: docTotal, net: 0, tax: 0 };
+    lines.forEach((l, i) => {
+        let share = 0;
+        if (docTotal > 0 && l.net > 0) { share = i === lastIdx ? r2(left) : Math.min(r2(docTotal * l.net / base), left); left = r2(left - share); }
+        const net = r2(l.net - share);
+        t.subtotal += l.gross; t.discount += l.discount; t.net += net; t.tax += r2(net * l.rate / 100);
+    });
     Object.keys(t).forEach((k) => (t[k] = r2(t[k])));
     return { ...t, total: r2(t.net + t.tax) };
 }

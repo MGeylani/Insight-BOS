@@ -25,6 +25,7 @@ defineProps({ profit: Object, budgets: { type: Array, default: () => [] }, proje
                 <dt>الربح</dt><dd class="num">{{ usd(profit.profit) }}<span v-if="profit.margin !== null" class="ms-1 text-xs font-semibold">({{ formatNumber(profit.margin, 1) }}%)</span></dd>
             </div>
             <p v-if="profit.value" class="text-xs text-slate-500">قيمة المشروع المتفق عليها {{ usd(profit.value) }}؛ فوتر منها {{ formatNumber((profit.invoiced / profit.value) * 100, 0) }}%.</p>
+            <p v-if="profit.estimated" class="text-xs text-slate-500">تكلفة ساعات الشهر الجاري تقديرية حتى نهايته (الراتب ÷ الساعات المسجّلة).</p>
             <p v-if="profit.uncosted_minutes" class="text-xs text-amber-700">بعض الساعات بلا تكلفة ساعة للموظف، فالتكلفة أقل من الحقيقة.</p>
         </dl>
         <ul v-if="profit?.by_category.length" class="mt-3 space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600">

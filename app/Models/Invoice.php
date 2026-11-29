@@ -23,13 +23,13 @@ class Invoice extends Model
 
     protected $fillable = [
         'client_id', 'contact_id', 'project_id', 'contract_id', 'quote_id', 'title', 'issue_date', 'due_date', 'currency',
-        'intro', 'terms', 'notes', 'payment_details', 'owner_id', 'created_by', 'source_invoice_id',
+        'intro', 'terms', 'notes', 'payment_details', 'owner_id', 'created_by', 'source_invoice_id', 'discount_type', 'discount_value',
     ];
 
     protected function casts(): array
     {
         return [
-            'issue_date' => 'date', 'due_date' => 'date', 'fx_rate' => 'decimal:6', 'total' => 'decimal:2',
+            'issue_date' => 'date', 'due_date' => 'date', 'fx_rate' => 'decimal:6', 'total' => 'decimal:2', 'discount_value' => 'decimal:2',
             'issued_at' => 'datetime', 'cancelled_at' => 'datetime',
         ];
     }
@@ -107,14 +107,16 @@ class Invoice extends Model
         };
     }
 
-    /** @return array{subtotal: float, discount: float, net: float, tax: float, total: float} */
+    /** @return array{subtotal: float, discount: float, invoice_discount: float, net: float, tax: float, total: float} */
     public function totals(): array
     {
         $items = $this->relationLoaded('items') ? $this->items : $this->items()->get();
-        $t = ['subtotal' => 0.0, 'discount' => 0.0, 'net' => 0.0, 'tax' => 0.0];
+        // discount = line discounts + the invoice discount (invoice_discount is that second part alone).
+        $t = ['subtotal' => 0.0, 'discount' => 0.0, 'invoice_discount' => 0.0, 'net' => 0.0, 'tax' => 0.0];
         foreach ($items as $it) {
             $t['subtotal'] += $it->gross();
-            $t['discount'] += $it->discountAmount();
+            $t['discount'] += $it->discountAmount() + (float) $it->doc_discount;
+            $t['invoice_discount'] += (float) $it->doc_discount;
             $t['net'] += $it->net();
             $t['tax'] += $it->taxAmount();
         }

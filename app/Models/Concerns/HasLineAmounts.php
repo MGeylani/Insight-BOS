@@ -18,10 +18,16 @@ trait HasLineAmounts
         return round($this->gross() * (float) $this->discount_percent / 100, 2);
     }
 
-    /** Line total after discount, before tax. */
-    public function net(): float
+    /** The line after its own discount, before its share of a document-level discount. */
+    public function netBeforeDocDiscount(): float
     {
         return round($this->gross() - $this->discountAmount(), 2);
+    }
+
+    /** Line total after its discount and its share of the invoice discount (invoice lines only), before tax. */
+    public function net(): float
+    {
+        return round($this->netBeforeDocDiscount() - (float) ($this->doc_discount ?? 0), 2);
     }
 
     public function taxAmount(): float
