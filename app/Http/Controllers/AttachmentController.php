@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attachment;
+use App\Models\Channel;
+use App\Services\ActivityLogger;
+use App\Services\Comms\Chat;
 use App\Services\Storage\Attachments;
 use App\Services\Storage\Drivers\WebDav;
 use App\Services\Storage\Providers;
 use App\Services\Storage\StorageException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -123,6 +126,17 @@ class AttachmentController extends Controller
         }, 200, $headers);
     }
 
+    /** Show or hide a client's / project's file in the client portal's file library. */
+    public function clientVisible(Request $request, Attachment $attachment): RedirectResponse
+    {
+        $owner = $attachment->attachable;
+        abort_unless($owner && in_array($attachment->attachable_type, Attachments::CLIENT_SHAREABLE, true) && Attachments::can($request->user(), $owner, 'edit'), 403);
+        $attachment->forceFill(['client_visible' => $request->boolean('visible')])->save();
+        ActivityLogger::log('files.client_visible', $owner, ($attachment->client_visible ? 'إظهار' : 'إخفاء')." الملف «{$attachment->name}» في بوابة العميل");
+
+        return back()->with('success', $attachment->client_visible ? 'صار الملف ظاهراً للعميل في بوابته.' : 'أُخفي الملف عن العميل.');
+    }
+
     public function retry(Request $request, Attachment $attachment): RedirectResponse
     {
         $owner = $attachment->attachable;
@@ -138,8 +152,8 @@ class AttachmentController extends Controller
         $owner = $attachment->attachable;
         abort_unless($owner && Attachments::can($request->user(), $owner, 'edit'), 403);
         // A chat file is removed by whoever uploaded it or a manager of the channel.
-        abort_if($owner instanceof \App\Models\Channel && (int) $attachment->uploaded_by !== $request->user()->id
-            && ! \App\Services\Comms\Chat::canManage($request->user(), $owner), 403);
+        abort_if($owner instanceof Channel && (int) $attachment->uploaded_by !== $request->user()->id
+            && ! Chat::canManage($request->user(), $owner), 403);
         Attachments::delete($attachment);
 
         return back()->with('success', 'حُذف الملف.');

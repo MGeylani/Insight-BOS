@@ -4,12 +4,14 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Field from '@/components/Field.vue';
+import Toggle from '@/components/Toggle.vue';
 
-const props = defineProps({ company: Object, quotes: Object, contracts: Object, invoices: Object });
+const props = defineProps({ company: Object, quotes: Object, contracts: Object, invoices: Object, portal: Object });
 const form = useForm({ ...props.company });
 const qForm = useForm({ ...props.quotes });
 const cForm = useForm({ ...props.contracts });
 const iForm = useForm({ ...props.invoices });
+const pForm = useForm({ ...props.portal });
 const fields = [
     { key: 'name', label: 'الاسم التجاري', required: true },
     { key: 'legal_name', label: 'الاسم القانوني' },
@@ -70,6 +72,16 @@ const fields = [
                 <textarea id="c-retainer" v-model="cForm.terms_retainer" rows="8" class="field-input" placeholder="مثال: تشمل الرسوم عدد المنشورات المتفق عليه شهرياً، وما زاد يُحتسب بسعر الكتالوج…" />
             </Field>
             <div class="md:col-span-2"><Btn type="submit" :loading="cForm.processing">حفظ</Btn></div>
+        </form>
+
+        <h2 class="mb-3 mt-8 text-lg font-semibold text-navy">بوابة العميل</h2>
+        <form class="card grid gap-5 p-6 md:grid-cols-3" @submit.prevent="pForm.put('/settings/portal', { preserveScroll: true })">
+            <div><Toggle v-model="pForm.show_finance" label="إظهار الفواتير والرصيد وكشف الحساب" /></div>
+            <div><Toggle v-model="pForm.invoice_on_approval" label="اعتماد تسليم مرتبط بدفعة ← مسودة فاتورة" /></div>
+            <Field label="صلاحية رابط المراجعة (يوم)" id="p-days" :error="pForm.errors.link_days">
+                <input id="p-days" v-model="pForm.link_days" type="number" min="1" max="90" dir="ltr" class="field-input text-start" />
+            </Field>
+            <div class="md:col-span-3"><Btn type="submit" :loading="pForm.processing">حفظ</Btn></div>
         </form>
     </AppLayout>
 </template>

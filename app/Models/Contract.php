@@ -22,7 +22,7 @@ class Contract extends Model
     protected $fillable = [
         'type', 'client_id', 'contact_id', 'opportunity_id', 'quote_id', 'title', 'currency',
         'value', 'monthly_fee', 'term_months', 'billing_timing', 'auto_renew', 'notice_days',
-        'start_date', 'end_date', 'scope', 'terms', 'notes', 'owner_id', 'created_by', 'source_contract_id',
+        'start_date', 'end_date', 'scope', 'terms', 'revision_rounds', 'notes', 'owner_id', 'created_by', 'source_contract_id',
     ];
 
     protected function casts(): array

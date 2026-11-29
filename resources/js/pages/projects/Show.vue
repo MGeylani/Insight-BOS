@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import {
     Pencil, Trash2, Building2, FileText, FileSignature, UserRound, CalendarDays, Users, LayoutDashboard, Flag,
-    ShieldAlert, GitPullRequestArrow, FolderOpen, AlertTriangle, ListChecks,
+    ShieldAlert, GitPullRequestArrow, FolderOpen, AlertTriangle, ListChecks, PackageCheck,
 } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
@@ -13,6 +13,7 @@ import MilestonesPanel from '@/components/projects/MilestonesPanel.vue';
 import RisksIssuesPanel from '@/components/projects/RisksIssuesPanel.vue';
 import ChangesPanel from '@/components/projects/ChangesPanel.vue';
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue';
+import DeliverablesPanel from '@/components/projects/DeliverablesPanel.vue';
 import InvoiceList from '@/components/finance/InvoiceList.vue';
 import ProjectProfit from '@/components/finance/ProjectProfit.vue';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -26,6 +27,8 @@ const props = defineProps({
     issueSeverities: Object, issueStatuses: Object, changeSources: Object, changeStatuses: Object, users: Array,
     invoices: { type: Array, default: () => [] }, invoiceStatuses: { type: Object, default: () => ({}) },
     profit: { type: Object, default: null }, budgets: { type: Array, default: () => [] },
+    deliverables: { type: Array, default: () => [] }, deliverableStatuses: { type: Object, default: () => ({}) },
+    taskOptions: { type: Array, default: () => [] }, scheduleOptions: { type: Array, default: () => [] },
 });
 const page = usePage();
 const p = computed(() => props.project);
@@ -36,10 +39,11 @@ const tabs = computed(() => [
     { key: 'milestones', label: 'المراحل', icon: Flag, count: props.milestones.length },
     { key: 'risks', label: 'المخاطر والمشكلات', icon: ShieldAlert, count: openIssues.value.length || null },
     { key: 'changes', label: 'طلبات التغيير', icon: GitPullRequestArrow, count: pendingChanges.value.length || null },
+    { key: 'deliverables', label: 'التسليمات', icon: PackageCheck, count: props.deliverables.filter((d) => ['sent', 'changes'].includes(d.status)).length || null },
     { key: 'files', label: 'الملفات', icon: FolderOpen, count: props.files.items.length || null },
 ]);
 const initial = typeof window !== 'undefined' ? window.location.hash.slice(1) : '';
-const tab = ref(['summary', 'milestones', 'risks', 'changes', 'files'].includes(initial) ? initial : 'summary');
+const tab = ref(['summary', 'milestones', 'risks', 'changes', 'deliverables', 'files'].includes(initial) ? initial : 'summary');
 watch(tab, (t) => history.replaceState(history.state, '', `${window.location.pathname}${window.location.search}${t === 'summary' ? '' : '#' + t}`));
 
 const openIssues = computed(() => props.issues.filter((i) => i.status !== 'resolved'));
@@ -152,7 +156,9 @@ const destroy = () => confirm(`أرشفة المشروع ${p.value.name}؟`) && 
                 <ChangesPanel v-else-if="tab === 'changes'" :project-id="p.id" :currency="p.currency" :changes="changes" :can-edit="can.edit" :can-approve="can.approve"
                     :see-budget="can.see_budget" :change-sources="changeSources" :change-statuses="changeStatuses" />
 
-                <AttachmentsPanel v-else-if="tab === 'files'" :files="files" title="ملفات المشروع" hint="تُحفظ في مجلد المشروع داخل مجلد العميل" />
+                <DeliverablesPanel v-else-if="tab === 'deliverables'" :project="p" :deliverables="deliverables" :statuses="deliverableStatuses"
+                    :task-options="taskOptions" :schedule-options="scheduleOptions" :can-edit="can.edit" />
+                <AttachmentsPanel v-else-if="tab === 'files'" :files="files" title="ملفات المشروع" hint="تُحفظ في مجلد المشروع داخل مجلد العميل · العين تُظهر الملف للعميل في بوابته" />
             </div>
 
             <div class="space-y-6">

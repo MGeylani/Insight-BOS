@@ -6,6 +6,7 @@ use App\Models\Automation;
 use App\Models\AutomationRun;
 use App\Models\CustomField;
 use App\Models\CustomFieldValue;
+use App\Models\Deliverable;
 use App\Models\Project;
 use App\Models\Tag;
 use App\Models\Task;
@@ -15,7 +16,7 @@ use App\Models\TaskTemplate;
 use App\Models\User;
 use App\Notifications\TaskNotification;
 use App\Services\ActivityLogger;
-use Illuminate\Support\Carbon;
+use App\Services\Portal\Deliverables;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -32,13 +33,14 @@ class Automations
         'task_created' => 'إنشاء مهمة', 'status_changed' => 'تغيّر الحالة', 'assignee_added' => 'إسناد مسؤول',
         'field_changed' => 'تغيّر حقل مخصص', 'comment_added' => 'تعليق جديد', 'due_soon' => 'اقتراب الموعد',
         'overdue' => 'تجاوز الموعد', 'status_stale' => 'بقاء الحالة دون تغيير', 'monthly' => 'بداية كل شهر',
+        'client_decision' => 'قرار العميل على تسليم',
     ];
 
     public const ACTIONS = [
         'assign' => 'إسناد إلى', 'set_status' => 'تغيير الحالة', 'set_priority' => 'تغيير الأولوية', 'set_field' => 'تعيين حقل',
         'increment_field' => 'زيادة حقل رقمي', 'add_tag' => 'إضافة وسم', 'set_due' => 'تحديد التسليم بعد أيام',
         'create_subtask' => 'إنشاء مهمة فرعية', 'create_task' => 'إنشاء مهمة', 'apply_template' => 'تطبيق قالب',
-        'move_to_list' => 'نقل إلى قائمة', 'notify' => 'إشعار',
+        'move_to_list' => 'نقل إلى قائمة', 'notify' => 'إشعار', 'send_for_review' => 'إرسال تسليمات المهمة للعميل',
     ];
 
     private static int $depth = 0;
@@ -123,6 +125,7 @@ class Automations
                 && (empty($cfg['to_group']) || ($ctx['to_group'] ?? null) === $cfg['to_group']),
             'field_changed' => empty($cfg['field_id']) || (int) ($ctx['field_id'] ?? 0) === (int) $cfg['field_id'],
             'assignee_added' => empty($cfg['user_id']) || in_array((int) $cfg['user_id'], $ctx['users'] ?? [], true),
+            'client_decision' => empty($cfg['decision']) || ($ctx['decision'] ?? null) === $cfg['decision'],
             default => true,
         };
     }
@@ -252,6 +255,25 @@ class Automations
                 }
 
                 return 'إشعار';
+            case 'send_for_review':
+                // Deliverables of the task waiting to go to the client (draft, or new version after changes).
+                $task = $needTask();
+                $sent = [];
+                foreach (Deliverable::where('task_id', $task->id)->whereIn('status', ['draft', 'changes'])->get() as $d) {
+                    $latest = Deliverables::latest($d);
+                    if ($latest && ($d->status === 'draft' || (int) $d->sent_attachment_id !== $latest->id)) {
+                        Deliverables::send($d, $user);
+                        if (! empty($x['link'])) {
+                            Deliverables::makeLink($d, $user);
+                        }
+                        $sent[] = $d->title;
+                    }
+                }
+                if (! $sent) {
+                    throw ValidationException::withMessages(['deliverable' => 'لا تسليم جاهز للإرسال في هذه المهمة (ارفع نسخة جديدة في صفحة التسليم).']);
+                }
+
+                return 'أُرسل للعميل: '.implode('، ', $sent);
         }
         throw ValidationException::withMessages(['type' => "إجراء غير معروف: $type"]);
     }
@@ -341,6 +363,12 @@ class Automations
             ['key' => 'revisions_limit', 'name' => 'تجاوز الجولات المتفق عليها ← تنبيه مدير المشروع', 'trigger' => 'field_changed', 'trigger_config' => ['field_id' => null],
                 'conditions' => [['field' => 'field:', 'op' => 'gt', 'value' => 2]],
                 'actions' => [['type' => 'notify', 'users' => ['project_manager'], 'message' => 'تجاوزت جولات التعديل المتفق عليها: {code} {title}']], 'needs' => 'اختر حقل الجولات والحد'],
+            ['key' => 'send_review', 'name' => 'بانتظار العميل ← إرسال التسليم للمراجعة في البوابة', 'trigger' => 'status_changed', 'trigger_config' => ['to' => 'بانتظار العميل'],
+                'actions' => [['type' => 'send_for_review', 'link' => false]], 'needs' => 'اربط التسليم بالمهمة من تبويب «التسليمات» في المشروع'],
+            ['key' => 'client_changes', 'name' => 'العميل طلب تعديلاً ← الحالة «تعديلات» وإشعار المسؤول', 'trigger' => 'client_decision', 'trigger_config' => ['decision' => 'changes'],
+                'actions' => [['type' => 'set_status', 'status' => 'تعديلات'], ['type' => 'notify', 'users' => ['assignees'], 'message' => 'طلب العميل تعديلات: {code} {title}']]],
+            ['key' => 'client_approved', 'name' => 'العميل اعتمد ← الحالة «معتمد»', 'trigger' => 'client_decision', 'trigger_config' => ['decision' => 'approved'],
+                'actions' => [['type' => 'set_status', 'status' => 'معتمد']]],
             ['key' => 'overdue', 'name' => 'تجاوز الموعد ← إشعار المسؤول ومدير المشروع', 'trigger' => 'overdue',
                 'actions' => [['type' => 'notify', 'users' => ['assignees', 'project_manager'], 'message' => 'تجاوزت موعدها: {code} {title}']]],
             ['key' => 'monthly', 'name' => 'بداية كل شهر ← قائمة الشهر من قالب (عقد شهري)', 'trigger' => 'monthly',

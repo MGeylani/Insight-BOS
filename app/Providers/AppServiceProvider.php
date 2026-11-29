@@ -2,16 +2,30 @@
 
 namespace App\Providers;
 
+use App\Models\Account;
+use App\Models\Advance;
+use App\Models\Announcement;
+use App\Models\Asset;
+use App\Models\Channel;
 use App\Models\Client;
 use App\Models\Contract;
+use App\Models\Deliverable;
+use App\Models\Employee;
+use App\Models\Expense;
+use App\Models\IntakeForm;
+use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\Opportunity;
+use App\Models\Payment;
 use App\Models\Project;
 use App\Models\Quote;
+use App\Models\Reimbursement;
 use App\Models\Service;
 use App\Models\Task;
 use App\Models\TaskList;
 use App\Models\User;
+use App\Models\Vendor;
+use App\Models\VendorPayment;
 use App\Support\Permissions;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Gate;
@@ -47,19 +61,20 @@ class AppServiceProvider extends ServiceProvider
             'project' => Project::class,
             'task' => Task::class,
             'task_list' => TaskList::class,
-            'intake_form' => \App\Models\IntakeForm::class,
-            'invoice' => \App\Models\Invoice::class,
-            'payment' => \App\Models\Payment::class,
-            'account' => \App\Models\Account::class,
-            'expense' => \App\Models\Expense::class,
-            'vendor' => \App\Models\Vendor::class,
-            'advance' => \App\Models\Advance::class,
-            'vendor_payment' => \App\Models\VendorPayment::class,
-            'reimbursement' => \App\Models\Reimbursement::class,
-            'employee' => \App\Models\Employee::class,
-            'asset' => \App\Models\Asset::class,
-            'channel' => \App\Models\Channel::class,
-            'announcement' => \App\Models\Announcement::class,
+            'intake_form' => IntakeForm::class,
+            'invoice' => Invoice::class,
+            'payment' => Payment::class,
+            'account' => Account::class,
+            'expense' => Expense::class,
+            'vendor' => Vendor::class,
+            'advance' => Advance::class,
+            'vendor_payment' => VendorPayment::class,
+            'reimbursement' => Reimbursement::class,
+            'employee' => Employee::class,
+            'asset' => Asset::class,
+            'channel' => Channel::class,
+            'announcement' => Announcement::class,
+            'deliverable' => Deliverable::class,
         ]);
 
         Password::defaults(fn () => Password::min(10)->letters()->numbers());

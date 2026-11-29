@@ -2,13 +2,20 @@
 
 namespace App\Services\Storage;
 
+use App\Models\Announcement;
+use App\Models\Asset;
+use App\Models\Channel;
 use App\Models\Client;
 use App\Models\Contract;
+use App\Models\Deliverable;
+use App\Models\Employee;
+use App\Models\Expense;
+use App\Models\Invoice;
 use App\Models\Project;
 use App\Models\Quote;
-use App\Models\Task;
 use App\Models\StorageConnection;
 use App\Models\StorageFolder;
+use App\Models\Task;
 use App\Services\Storage\Drivers\Driver;
 use Illuminate\Database\Eloquent\Model;
 
@@ -48,10 +55,10 @@ class StorageManager
                 self::folderFor($c, $owner->client), ['العقود'])),
             $owner instanceof Quote => self::remember($c, "client:{$owner->client_id}:quotes", fn () => self::path($driver,
                 self::folderFor($c, $owner->client), ['عروض الأسعار'])),
-            $owner instanceof \App\Models\Invoice => self::remember($c, "client:{$owner->client_id}:invoices", fn () => self::path($driver,
+            $owner instanceof Invoice => self::remember($c, "client:{$owner->client_id}:invoices", fn () => self::path($driver,
                 self::folderFor($c, $owner->client), ['الفواتير'])),
             // Expense receipts: the project's folder, else «المصروفات/<YYYY-MM>» under the BOS root.
-            $owner instanceof \App\Models\Expense => $owner->project_id && $owner->project
+            $owner instanceof Expense => $owner->project_id && $owner->project
                 ? self::folderFor($c, $owner->project)
                 : self::remember($c, 'expenses:'.$owner->date->format('Y-m'), fn () => self::path($driver,
                     self::root($c, $driver), ['المصروفات', $owner->date->format('Y-m')])),
@@ -61,19 +68,22 @@ class StorageManager
                 : self::remember($c, "client:{$owner->client_id}:tasks", fn () => self::path($driver,
                     self::folderFor($c, $owner->client), ['المهام'])),
             // Employee documents: «الموارد البشرية/<name #id>» under the BOS root.
-            $owner instanceof \App\Models\Employee => self::remember($c, "employee:{$owner->id}", fn () => self::path($driver,
+            $owner instanceof Employee => self::remember($c, "employee:{$owner->id}", fn () => self::path($driver,
                 self::root($c, $driver), ['الموارد البشرية', Driver::cleanName((string) $owner->user?->name).' #'.$owner->id])),
             // Asset invoices and photos: «الأصول/<tag name>» under the BOS root.
-            $owner instanceof \App\Models\Asset => self::remember($c, "asset:{$owner->id}", fn () => self::path($driver,
+            $owner instanceof Asset => self::remember($c, "asset:{$owner->id}", fn () => self::path($driver,
                 self::root($c, $driver), ['الأصول', Driver::cleanName($owner->tag.' '.$owner->name)])),
             // Chat files: the project's folder for project channels, else «التواصل/<channel #id>» under the BOS root.
-            $owner instanceof \App\Models\Channel => $owner->type === 'project' && $owner->project
+            $owner instanceof Channel => $owner->type === 'project' && $owner->project
                 ? self::folderFor($c, $owner->project)
                 : self::remember($c, "channel:{$owner->id}", fn () => self::path($driver,
                     self::root($c, $driver), ['التواصل', Driver::cleanName($owner->type === 'dm' ? 'رسائل خاصة' : (string) $owner->name).' #'.$owner->id])),
             // Announcement files: «الإعلانات/<YYYY-MM>» under the BOS root.
-            $owner instanceof \App\Models\Announcement => self::remember($c, 'announcements:'.$owner->created_at->format('Y-m'), fn () => self::path($driver,
+            $owner instanceof Announcement => self::remember($c, 'announcements:'.$owner->created_at->format('Y-m'), fn () => self::path($driver,
                 self::root($c, $driver), ['الإعلانات', $owner->created_at->format('Y-m')])),
+            // Deliverables: «التسليمات» inside the project's folder.
+            $owner instanceof Deliverable => self::remember($c, "project:{$owner->project_id}:deliverables", fn () => self::path($driver,
+                self::folderFor($c, $owner->project), ['التسليمات'])),
             default => throw new StorageException('لا يوجد مجلد تخزين لهذا النوع من السجلات.'),
         };
     }
@@ -83,19 +93,19 @@ class StorageManager
     {
         $clientId = $owner instanceof Client ? $owner->id : $owner->getAttribute('client_id');
         $keys = ['root', "client:$clientId", "client:$clientId:contracts", "client:$clientId:quotes", "client:$clientId:tasks", "client:$clientId:invoices"];
-        if ($owner instanceof \App\Models\Expense) {
+        if ($owner instanceof Expense) {
             $keys[] = 'expenses:'.$owner->date->format('Y-m');
         }
-        if ($owner instanceof \App\Models\Asset) {
+        if ($owner instanceof Asset) {
             $keys[] = "asset:{$owner->id}";
         }
-        if ($owner instanceof \App\Models\Employee) {
+        if ($owner instanceof Employee) {
             $keys[] = "employee:{$owner->id}";
         }
-        if ($owner instanceof \App\Models\Announcement) {
+        if ($owner instanceof Announcement) {
             $keys[] = 'announcements:'.$owner->created_at->format('Y-m');
         }
-        if ($owner instanceof \App\Models\Channel) {
+        if ($owner instanceof Channel) {
             $keys[] = "channel:{$owner->id}";
             if ($owner->project_id) {
                 $keys[] = "project:{$owner->project_id}";
@@ -103,6 +113,10 @@ class StorageManager
         }
         if ($owner instanceof Project) {
             $keys[] = "project:{$owner->id}";
+        }
+        if ($owner instanceof Deliverable) {
+            $keys[] = "project:{$owner->project_id}";
+            $keys[] = "project:{$owner->project_id}:deliverables";
         }
         if ($owner instanceof Task && $owner->project_id) {
             $keys[] = "project:{$owner->project_id}";

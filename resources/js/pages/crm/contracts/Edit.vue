@@ -28,6 +28,7 @@ const form = useForm({
     term_months: props.form.term_months ?? 12,
     billing_timing: props.form.billing_timing ?? 'advance',
     notice_days: props.form.notice_days ?? '',
+    revision_rounds: props.form.revision_rounds ?? '',
     start_date: props.form.start_date ?? '',
     schedule: props.form.schedule.map((r) => ({ ...r, details: r.details ?? '', due_date: r.due_date ?? '', amount: r.amount ?? '', _key: Math.random() })),
 });
@@ -116,6 +117,7 @@ function save() {
         value: d.value === '' ? null : d.value,
         monthly_fee: d.monthly_fee === '' ? null : d.monthly_fee,
         notice_days: d.notice_days === '' ? null : d.notice_days,
+        revision_rounds: d.revision_rounds === '' ? null : d.revision_rounds,
         schedule: d.schedule
             .filter((r) => d.type !== 'retainer' || r.kind === 'milestone')
             .map(({ _key, ...r }) => ({ ...r, due_date: r.due_date || null, amount: r.kind === 'payment' ? r.amount : null })),
@@ -211,6 +213,9 @@ const heading = computed(() => (props.contract ? 'تعديل مسودة العق
                         </Field>
                         <div class="flex items-end pb-2"><Toggle v-model="form.auto_renew" label="يتجدد تلقائياً" /></div>
                     </template>
+                    <Field label="جولات التعديل المتفق عليها" id="k-rounds" :error="form.errors.revision_rounds" hint="لكل تسليم. فارغ = بلا حد. يُعدّها النظام وينبّه عند تجاوزها.">
+                        <input id="k-rounds" v-model="form.revision_rounds" type="number" min="0" max="99" dir="ltr" class="field-input text-start" />
+                    </Field>
                 </div>
 
                 <!-- Schedule -->

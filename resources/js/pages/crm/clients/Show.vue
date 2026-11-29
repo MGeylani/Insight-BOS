@@ -19,6 +19,7 @@ import ContractList from '@/components/crm/ContractList.vue';
 import ProjectList from '@/components/projects/ProjectList.vue';
 import InvoiceList from '@/components/finance/InvoiceList.vue';
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue';
+import PortalAccessCard from '@/components/crm/PortalAccessCard.vue';
 import { useAuth } from '@/lib/auth';
 import { formatDate } from '@/lib/format';
 import { oppStageTone, money, usd } from '@/lib/crm';
@@ -26,13 +27,14 @@ import { oppStageTone, money, usd } from '@/lib/crm';
 const props = defineProps({
     client: Object, contacts: Array, opportunities: Array, leads: Array, activities: Array, stats: Object, duplicates: Array, quotes: Array, quoteStatuses: Object, contracts: Array, contractStatuses: Object, projects: Array, projectStatuses: Object, files: Object,
     invoices: { type: Array, default: () => [] }, invoiceStatuses: { type: Object, default: () => ({}) },
+    portalUsers: { type: Array, default: () => [] },
     sources: Object, leadStages: Object, ratings: Object, oppStages: Array, lostReasons: Object,
     activityTypes: Object, clientTypes: Object, users: Array, currencies: Array,
 });
 const { can, perms } = useAuth();
 const options = computed(() => props);
 const stageLabel = (k) => props.oppStages.find((s) => s.key === k)?.label;
-const tab = ref('overview');
+const tab = ref(new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('tab') === 'contacts' ? 'contacts' : 'overview');
 
 const editing = ref(false);
 const addingOpp = ref(false);
@@ -122,7 +124,7 @@ const tabs = computed(() => [
             </div>
         </div>
 
-        <div v-else-if="tab === 'contacts'" class="card overflow-hidden">
+        <div v-else-if="tab === 'contacts'"><div class="card overflow-hidden">
             <div class="flex justify-end border-b border-slate-100 p-3"><Btn v-if="client.can_edit" size="sm" variant="secondary" @click="editContact(null)"><Plus class="size-3.5" /> جهة اتصال</Btn></div>
             <table v-if="contacts.length" class="tbl">
                 <thead><tr><th>الاسم</th><th>المسمى</th><th>الهاتف</th><th>البريد</th><th class="w-px"></th></tr></thead>
@@ -141,6 +143,7 @@ const tabs = computed(() => [
             </table>
             <p v-else class="px-5 py-8 text-center text-sm text-slate-400">لا توجد جهات اتصال.</p>
         </div>
+        <PortalAccessCard v-if="!client.is_internal" :client="client" :contacts="contacts" :portal-users="portalUsers" /></div>
 
         <div v-else-if="tab === 'opportunities'" class="card overflow-hidden">
             <table v-if="opportunities.length" class="tbl">

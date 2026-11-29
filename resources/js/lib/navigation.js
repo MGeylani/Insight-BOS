@@ -5,12 +5,13 @@ import {
 
 // `match` widens the active state to a whole section (e.g. every /crm page).
 // `soon: true` items are planned modules (later phases) shown greyed out.
-// Guests (clients sharing a project) see only the items marked `guest: true`.
+// Guests (clients sharing a project) see only the items marked `guest: true`; `portal: true` ones only client portal accounts.
 export const navigation = [
     {
         label: null,
         items: [
             { label: 'لوحة القيادة', href: '/dashboard', icon: LayoutDashboard },
+            { label: 'بوابة العميل', href: '/portal', match: '/portal', icon: Building2, guest: true, portal: true },
             { label: 'عملي', href: '/my-work', match: '/my-work', icon: Sun, perm: 'tasks.view', guest: true },
             { label: 'الوارد', href: '/inbox', icon: Inbox, badge: 'notifications_unread', guest: true },
             { label: 'الإعلانات', href: '/announcements', match: '/announcements', icon: Megaphone, badge: 'announcements_unread' },

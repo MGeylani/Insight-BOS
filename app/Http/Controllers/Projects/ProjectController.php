@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Projects;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\Budget;
 use App\Models\ChangeRequest;
 use App\Models\Client;
 use App\Models\Contract;
 use App\Models\Currency;
+use App\Models\Deliverable;
 use App\Models\Project;
 use App\Models\ProjectIssue;
 use App\Models\ProjectMilestone;
@@ -15,8 +17,13 @@ use App\Models\ProjectRisk;
 use App\Models\Quote;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Finance\Budgets;
+use App\Services\Finance\InvoiceLists;
+use App\Services\Finance\Profitability;
+use App\Services\Portal\Deliverables;
 use App\Services\Projects\Projects;
 use App\Services\Storage\Attachments;
+use App\Services\Tasks\TimeTracking;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -141,8 +148,12 @@ class ProjectController extends Controller
                 'approved_days' => (int) $approved->sum('days_impact'),
                 // Logged hours feed the project's actual cost (minutes x the person's hourly cost, USD).
                 'time' => (fn ($t) => [...$t, 'cost' => $seeBudget ? $t['cost'] : null, 'uncosted_minutes' => $seeBudget ? $t['uncosted_minutes'] : null])(
-                    \App\Services\Tasks\TimeTracking::forProject($project)),
+                    TimeTracking::forProject($project)),
             ],
+            'deliverables' => Deliverable::where('project_id', $project->id)->latest('id')->get()
+                ->map(fn ($d) => Deliverables::row($d))->values(),
+            'deliverableStatuses' => config('portal.deliverable_statuses'),
+            ...DeliverableController::options($project),
             'milestones' => $project->milestones->map(fn (ProjectMilestone $m) => [
                 ...$m->only('id', 'title', 'details', 'sort'),
                 'status' => $m->displayStatus(),
@@ -181,12 +192,12 @@ class ProjectController extends Controller
                 'user' => $l->user?->name, 'created_at' => $l->created_at?->toIso8601String(),
             ]),
             'files' => Attachments::payload($project, $user),
-            'invoices' => \App\Services\Finance\InvoiceLists::for($user, fn ($q) => $q->where('project_id', $project->id)),
+            'invoices' => InvoiceLists::for($user, fn ($q) => $q->where('project_id', $project->id)),
             'invoiceStatuses' => $user->hasPermission('finance.view') ? config('finance.invoice_statuses') : (object) [],
             // Profit (revenue vs expenses and labor) and budgets: for whoever sees the project's budget.
-            'profit' => $seeBudget ? \App\Services\Finance\Profitability::project($project) : null,
-            'budgets' => $seeBudget ? \App\Models\Budget::with('lines')->where('project_id', $project->id)->orderBy('period_start')->get()
-                ->map(fn ($b) => [...$b->only('id', 'name', 'alert_percent'), ...collect(\App\Services\Finance\Budgets::report($b))->only('planned', 'actual', 'percent')->all()]) : [],
+            'profit' => $seeBudget ? Profitability::project($project) : null,
+            'budgets' => $seeBudget ? Budget::with('lines')->where('project_id', $project->id)->orderBy('period_start')->get()
+                ->map(fn ($b) => [...$b->only('id', 'name', 'alert_percent'), ...collect(Budgets::report($b))->only('planned', 'actual', 'percent')->all()]) : [],
             'taskLists' => $user->hasPermission('tasks.view') ? $project->taskLists()
                 ->withCount(['tasks as total' => fn ($q) => $q->whereNull('parent_id'), 'tasks as done' => fn ($q) => $q->whereNull('parent_id')->whereNotNull('completed_at')])
                 ->get()->map(fn ($l) => [...$l->only('id', 'name', 'project_milestone_id'), 'total' => (int) $l->total, 'done' => (int) $l->done])->values() : null,
@@ -197,7 +208,7 @@ class ProjectController extends Controller
                 'approve' => $project->isVisibleTo($user, 'projects.approve_changes'),
                 'see_budget' => $seeBudget,
                 'create_invoice' => $user->hasPermission('finance.create'),
-                'manage_budgets' => \App\Services\Finance\Budgets::canManage($user, $project),
+                'manage_budgets' => Budgets::canManage($user, $project),
                 'add_expense' => $user->hasPermission('finance.expense'),
             ],
             ...$this->vocab(),

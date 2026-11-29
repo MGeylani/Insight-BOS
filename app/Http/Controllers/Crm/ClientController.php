@@ -6,6 +6,8 @@ use App\Models\Client;
 use App\Models\Opportunity;
 use App\Services\ActivityLogger;
 use App\Services\Crm\DuplicateFinder;
+use App\Services\Finance\InvoiceLists;
+use App\Services\Portal\PortalAccounts;
 use App\Services\Storage\Attachments;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -84,10 +86,11 @@ class ClientController extends CrmController
             'contracts' => $this->contractList($client->contracts(), $request->user()),
             'contractStatuses' => config('crm.contract_statuses'),
             'projects' => $this->projectList($client, $request->user()),
-            'invoices' => \App\Services\Finance\InvoiceLists::for($request->user(), fn ($q) => $q->where('client_id', $client->id)),
+            'invoices' => InvoiceLists::for($request->user(), fn ($q) => $q->where('client_id', $client->id)),
             'invoiceStatuses' => config('finance.invoice_statuses'),
             'projectStatuses' => config('projects.statuses'),
             'files' => Attachments::payload($client, $request->user()),
+            'portalUsers' => PortalAccounts::forClient($client),
             'stats' => [
                 'won_total' => round($won->sum(fn ($o) => $o->amountInBase() ?? 0), 2),
                 'won_count' => $won->count(),

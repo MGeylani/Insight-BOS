@@ -3,22 +3,50 @@
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\RoleTemplateController;
 use App\Http\Controllers\Admin\UserController;
-use App\Http\Controllers\Comms\AnnouncementController;
-use App\Http\Controllers\Comms\ChatController;
+use App\Http\Controllers\Assets\AssetController;
+use App\Http\Controllers\Assets\AssetOpsController;
 use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
+use App\Http\Controllers\Comms\AnnouncementController;
+use App\Http\Controllers\Comms\ChatController;
 use App\Http\Controllers\Crm\ActivityController;
 use App\Http\Controllers\Crm\ClientController;
 use App\Http\Controllers\Crm\ContactController;
 use App\Http\Controllers\Crm\ContractController;
 use App\Http\Controllers\Crm\LeadController;
 use App\Http\Controllers\Crm\OpportunityController;
+use App\Http\Controllers\Crm\PortalAccessController;
 use App\Http\Controllers\Crm\QuoteController;
 use App\Http\Controllers\Crm\ServiceController;
-use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Finance\AccountController;
+use App\Http\Controllers\Finance\AdvanceController;
+use App\Http\Controllers\Finance\BudgetController;
+use App\Http\Controllers\Finance\ExpenseCategoryController;
+use App\Http\Controllers\Finance\ExpenseController;
+use App\Http\Controllers\Finance\FinanceReportController;
+use App\Http\Controllers\Finance\InvoiceController;
+use App\Http\Controllers\Finance\PaymentController;
+use App\Http\Controllers\Finance\ReceivablesController;
+use App\Http\Controllers\Finance\ReimbursementController;
+use App\Http\Controllers\Finance\VendorController;
+use App\Http\Controllers\Hr\AttendanceController;
+use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
+use App\Http\Controllers\Hr\EmployeeController;
+use App\Http\Controllers\Hr\HrSettingsController;
+use App\Http\Controllers\Hr\LeaveController;
+use App\Http\Controllers\Hr\PrivacyController;
+use App\Http\Controllers\Hr\ReviewController;
+use App\Http\Controllers\Hr\SelfServiceController;
+use App\Http\Controllers\Hr\StructureController;
+use App\Http\Controllers\Hr\WorkLogController;
+use App\Http\Controllers\InboxController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\Portal\PortalController;
+use App\Http\Controllers\Portal\ReviewLinkController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Projects\DeliverableController;
 use App\Http\Controllers\Projects\ProjectController;
 use App\Http\Controllers\Projects\ProjectItemController;
 use App\Http\Controllers\Settings\CompanyController;
@@ -26,54 +54,37 @@ use App\Http\Controllers\Settings\CurrencyController;
 use App\Http\Controllers\Settings\NumberingController;
 use App\Http\Controllers\Settings\ServiceCategoryController;
 use App\Http\Controllers\Settings\StorageController;
+use App\Http\Controllers\Tasks\AccessController;
+use App\Http\Controllers\Tasks\AutomationController;
 use App\Http\Controllers\Tasks\ChecklistController;
 use App\Http\Controllers\Tasks\CommentController;
 use App\Http\Controllers\Tasks\CustomFieldController;
 use App\Http\Controllers\Tasks\DependencyController;
-use App\Http\Controllers\Tasks\WorkloadController;
-use App\Http\Controllers\Tasks\AutomationController;
 use App\Http\Controllers\Tasks\IntakeFormController;
-use App\Http\Controllers\Tasks\AccessController;
-use App\Http\Controllers\Tasks\ProofController;
-use App\Http\Controllers\Tasks\TemplateController;
-use App\Http\Controllers\Tasks\TimesheetController;
-use App\Http\Controllers\Tasks\TaskTypeController;
-use App\Http\Controllers\Tasks\SavedViewController;
 use App\Http\Controllers\Tasks\MyWorkController;
+use App\Http\Controllers\Tasks\ProofController;
 use App\Http\Controllers\Tasks\ReminderController;
-use App\Http\Controllers\Tasks\TimeController;
-use App\Http\Controllers\InboxController;
+use App\Http\Controllers\Tasks\SavedViewController;
 use App\Http\Controllers\Tasks\TaskController;
 use App\Http\Controllers\Tasks\TaskListController;
 use App\Http\Controllers\Tasks\TaskSettingsController;
-use App\Http\Controllers\Finance\InvoiceController;
-use App\Http\Controllers\Finance\PaymentController;
-use App\Http\Controllers\Finance\AccountController;
-use App\Http\Controllers\Finance\ReceivablesController;
-use App\Http\Controllers\Finance\ExpenseController;
-use App\Http\Controllers\Finance\ExpenseCategoryController;
-use App\Http\Controllers\Finance\VendorController;
-use App\Http\Controllers\Finance\AdvanceController;
-use App\Http\Controllers\Finance\ReimbursementController;
-use App\Http\Controllers\Finance\BudgetController;
-use App\Http\Controllers\Finance\FinanceReportController;
-use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
-use App\Http\Controllers\Assets\AssetController;
-use App\Http\Controllers\Assets\AssetOpsController;
-use App\Http\Controllers\Hr\AttendanceController;
-use App\Http\Controllers\Hr\EmployeeController;
-use App\Http\Controllers\Hr\HrSettingsController;
-use App\Http\Controllers\Hr\LeaveController;
-use App\Http\Controllers\Hr\PrivacyController;
-use App\Http\Controllers\Hr\ReviewController;
-use App\Http\Controllers\Hr\SelfServiceController;
-use App\Http\Controllers\Hr\WorkLogController;
-use App\Http\Controllers\Hr\StructureController;
+use App\Http\Controllers\Tasks\TaskTypeController;
+use App\Http\Controllers\Tasks\TemplateController;
+use App\Http\Controllers\Tasks\TimeController;
+use App\Http\Controllers\Tasks\TimesheetController;
+use App\Http\Controllers\Tasks\WorkloadController;
 use Illuminate\Support\Facades\Route;
 
 // Intake forms: public ones open without signing in; internal ones send guests to the login page.
 Route::get('forms/{token}', [IntakeFormController::class, 'show'])->name('forms.show');
 Route::post('forms/{token}', [IntakeFormController::class, 'submit'])->middleware('throttle:10,1')->name('forms.submit');
+
+// Reviewing a deliverable from a temporary link (no account).
+Route::get('review/done', [ReviewLinkController::class, 'done'])->name('review.done');
+Route::get('review/{token}', [ReviewLinkController::class, 'show'])->name('review.show');
+Route::get('review/{token}/files/{attachment}', [ReviewLinkController::class, 'file'])->name('review.file');
+Route::post('review/{token}/files/{attachment}/comments', [ReviewLinkController::class, 'comment'])->middleware('throttle:30,1')->name('review.comment');
+Route::post('review/{token}/decision', [ReviewLinkController::class, 'decide'])->middleware('throttle:10,1')->name('review.decide');
 
 Route::middleware('guest')->group(function () {
     Route::get('login', [LoginController::class, 'create'])->name('login');
@@ -90,6 +101,23 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::put('dashboard/layout', [DashboardController::class, 'layout'])->name('dashboard.layout');
 
+    // Client portal (portal accounts only; checked in the controller).
+    Route::prefix('portal')->name('portal.')->controller(PortalController::class)->group(function () {
+        Route::get('/', 'home')->name('home');
+        Route::get('projects', 'projects')->name('projects');
+        Route::get('projects/{project}', 'project')->whereNumber('project')->name('project');
+        Route::get('deliverables', 'deliverables')->name('deliverables');
+        Route::get('deliverables/{deliverable}', 'deliverable')->whereNumber('deliverable')->name('deliverable');
+        Route::post('deliverables/{deliverable}/files/{attachment}/comments', 'comment')->middleware('throttle:60,1')->name('comment');
+        Route::post('deliverables/{deliverable}/decision', 'decide')->middleware('throttle:20,1')->name('decide');
+        Route::get('invoices', 'invoices')->name('invoices');
+        Route::get('invoices/{invoice}/pdf', 'invoicePdf')->whereNumber('invoice')->name('invoice.pdf');
+        Route::get('requests', 'requests')->name('requests');
+        Route::post('requests', 'storeRequest')->middleware('throttle:20,1')->name('requests.store');
+        Route::get('files', 'files')->name('files');
+        Route::get('files/{attachment}', 'file')->name('file');
+    });
+
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('profile/password', [ProfileController::class, 'password'])->middleware('throttle:6,1')->name('profile.password');
@@ -98,6 +126,7 @@ Route::middleware('auth')->group(function () {
     Route::post('attachments', [AttachmentController::class, 'store'])->middleware('throttle:60,1')->name('attachments.store');
     Route::get('attachments/{attachment}/open', [AttachmentController::class, 'open'])->name('attachments.open');
     Route::get('attachments/{attachment}/inline', [AttachmentController::class, 'inline'])->name('attachments.inline');
+    Route::patch('attachments/{attachment}/client-visible', [AttachmentController::class, 'clientVisible'])->name('attachments.client-visible');
     Route::post('attachments/{attachment}/retry', [AttachmentController::class, 'retry'])->name('attachments.retry');
     Route::delete('attachments/{attachment}', [AttachmentController::class, 'destroy'])->name('attachments.destroy');
 
@@ -171,6 +200,9 @@ Route::middleware('auth')->group(function () {
             Route::post('clients/{client}/contacts', [ContactController::class, 'store'])->name('contacts.store');
             Route::put('clients/{client}/contacts/{contact}', [ContactController::class, 'update'])->name('contacts.update');
             Route::delete('clients/{client}/contacts/{contact}', [ContactController::class, 'destroy'])->name('contacts.destroy');
+            Route::post('clients/{client}/portal', [PortalAccessController::class, 'store'])->name('clients.portal.store');
+            Route::post('clients/{client}/portal/{user}/active', [PortalAccessController::class, 'active'])->name('clients.portal.active');
+            Route::post('clients/{client}/portal/{user}/link', [PortalAccessController::class, 'link'])->name('clients.portal.link');
             Route::put('opportunities/{opportunity}', [OpportunityController::class, 'update'])->name('opportunities.update');
             Route::post('opportunities/{opportunity}/stage', [OpportunityController::class, 'stage'])->name('opportunities.stage');
             Route::delete('activities/{activity}', [ActivityController::class, 'destroy'])->name('activities.destroy');
@@ -210,6 +242,10 @@ Route::middleware('auth')->group(function () {
         Route::middleware('can:projects.view')->group(function () {
             Route::get('/', [ProjectController::class, 'index'])->name('projects.index');
             Route::get('{project}', [ProjectController::class, 'show'])->whereNumber('project')->name('projects.show');
+            Route::get('{project}/deliverables/{deliverable}', [DeliverableController::class, 'show'])->name('projects.deliverables.show');
+            Route::post('{project}/deliverables/{deliverable}/files/{attachment}/comments', [DeliverableController::class, 'comment'])->name('projects.deliverables.comment');
+            Route::patch('{project}/deliverables/{deliverable}/comments/{comment}', [DeliverableController::class, 'updateComment'])->name('projects.deliverables.comment.update');
+            Route::delete('{project}/deliverables/{deliverable}/comments/{comment}', [DeliverableController::class, 'destroyComment'])->name('projects.deliverables.comment.destroy');
         });
         Route::middleware('can:projects.create')->group(function () {
             Route::get('create', [ProjectController::class, 'create'])->name('projects.create');
@@ -236,6 +272,15 @@ Route::middleware('auth')->group(function () {
 
             Route::post('{project}/changes', [ProjectItemController::class, 'storeChange'])->name('projects.changes.store');
             Route::delete('{project}/changes/{change}', [ProjectItemController::class, 'destroyChange'])->name('projects.changes.destroy');
+
+            // Deliverables and the client's review (client portal).
+            Route::post('{project}/deliverables', [DeliverableController::class, 'store'])->name('projects.deliverables.store');
+            Route::put('{project}/deliverables/{deliverable}', [DeliverableController::class, 'update'])->name('projects.deliverables.update');
+            Route::delete('{project}/deliverables/{deliverable}', [DeliverableController::class, 'destroy'])->name('projects.deliverables.destroy');
+            Route::post('{project}/deliverables/{deliverable}/files', [DeliverableController::class, 'upload'])->middleware('throttle:60,1')->name('projects.deliverables.upload');
+            Route::post('{project}/deliverables/{deliverable}/send', [DeliverableController::class, 'send'])->name('projects.deliverables.send');
+            Route::post('{project}/deliverables/{deliverable}/link', [DeliverableController::class, 'link'])->name('projects.deliverables.link');
+            Route::delete('{project}/deliverables/{deliverable}/link', [DeliverableController::class, 'revokeLink'])->name('projects.deliverables.link.revoke');
         });
         Route::middleware('can:projects.approve_changes')->group(function () {
             Route::post('{project}/changes/{change}/approve', [ProjectItemController::class, 'approveChange'])->name('projects.changes.approve');
@@ -604,6 +649,7 @@ Route::middleware('auth')->group(function () {
             Route::put('quote-defaults', [CompanyController::class, 'updateQuotes'])->name('quote-defaults.update');
             Route::put('contract-defaults', [CompanyController::class, 'updateContracts'])->name('contract-defaults.update');
             Route::put('invoice-defaults', [CompanyController::class, 'updateInvoices'])->name('invoice-defaults.update');
+            Route::put('portal', [CompanyController::class, 'updatePortal'])->name('portal.update');
             Route::get('service-categories', [ServiceCategoryController::class, 'index'])->name('service-categories');
             Route::post('service-categories', [ServiceCategoryController::class, 'store'])->name('service-categories.store');
             Route::put('service-categories/{serviceCategory}', [ServiceCategoryController::class, 'update'])->name('service-categories.update');

@@ -6,10 +6,12 @@ use App\Models\ActivityLog;
 use App\Models\Client;
 use App\Models\Contract;
 use App\Models\ContractSchedule;
+use App\Models\Invoice;
 use App\Models\Opportunity;
 use App\Models\Quote;
 use App\Services\ActivityLogger;
 use App\Services\ExchangeRates;
+use App\Services\Finance\InvoiceLists;
 use App\Services\Sales\ContractPdf;
 use App\Services\Sales\Contracts;
 use App\Services\Sales\Quotes;
@@ -75,7 +77,7 @@ class ContractController extends CrmController
         $form = [
             'type' => $type, 'client_id' => null, 'contact_id' => null, 'opportunity_id' => null, 'quote_id' => null,
             'title' => '', 'currency' => 'USD', 'value' => null, 'monthly_fee' => null, 'term_months' => 12,
-            'billing_timing' => 'advance', 'auto_renew' => false, 'notice_days' => 30,
+            'billing_timing' => 'advance', 'auto_renew' => false, 'notice_days' => 30, 'revision_rounds' => null,
             'start_date' => today()->toDateString(), 'scope' => '', 'terms' => null, 'notes' => '', 'owner_id' => null, 'schedule' => [],
         ];
 
@@ -120,12 +122,12 @@ class ContractController extends CrmController
         $user = $request->user();
         $log = ActivityLog::with('user:id,name')->where('subject_type', 'contract')->where('subject_id', $contract->id)->latest('id')->limit(50)->get();
         $total = $contract->totalValue();
-        $invoiceNumbers = \App\Models\Invoice::withTrashed()->whereIn('id', $contract->schedules->pluck('invoice_id')->filter())->pluck('number', 'id');
+        $invoiceNumbers = Invoice::withTrashed()->whereIn('id', $contract->schedules->pluck('invoice_id')->filter())->pluck('number', 'id');
 
         return Inertia::render('crm/contracts/Show', [
             'contract' => [
                 ...$this->row($contract),
-                ...$contract->only('client_id', 'billing_timing', 'auto_renew', 'notice_days', 'term_months', 'scope', 'terms', 'notes',
+                ...$contract->only('client_id', 'billing_timing', 'auto_renew', 'notice_days', 'revision_rounds', 'term_months', 'scope', 'terms', 'notes',
                     'client_signatory', 'termination_reason', 'fx_rate'),
                 'value' => $contract->value === null ? null : (float) $contract->value,
                 'contact' => $contract->contact?->only('id', 'name', 'phone', 'email'),
@@ -158,7 +160,7 @@ class ContractController extends CrmController
             'copies' => Contract::visibleTo($user)->where('source_contract_id', $contract->id)->get(['id', 'number', 'status']),
             'project' => $this->projectLink($contract->project_id, $user),
             'files' => Attachments::payload($contract, $user),
-            'invoices' => \App\Services\Finance\InvoiceLists::for($user, fn ($q) => $q->where('contract_id', $contract->id)),
+            'invoices' => InvoiceLists::for($user, fn ($q) => $q->where('contract_id', $contract->id)),
             'invoiceStatuses' => config('finance.invoice_statuses'),
             'log' => $log->map(fn ($l) => [
                 'id' => $l->id, 'description' => $l->description,
@@ -182,7 +184,7 @@ class ContractController extends CrmController
 
         return $this->editor($request, $contract, [
             ...$contract->only('type', 'client_id', 'contact_id', 'opportunity_id', 'quote_id', 'title', 'currency', 'term_months',
-                'billing_timing', 'auto_renew', 'notice_days', 'owner_id'),
+                'billing_timing', 'auto_renew', 'notice_days', 'revision_rounds', 'owner_id'),
             'value' => $contract->value === null ? null : (float) $contract->value,
             'monthly_fee' => $contract->monthly_fee === null ? null : (float) $contract->monthly_fee,
             'start_date' => $contract->start_date?->toDateString(),
@@ -391,6 +393,7 @@ class ContractController extends CrmController
             'billing_timing' => ['nullable', Rule::in(array_keys(config('crm.billing_timings')))],
             'auto_renew' => ['boolean'],
             'notice_days' => ['nullable', 'integer', 'between:0,365'],
+            'revision_rounds' => ['nullable', 'integer', 'between:0,99'],
             'start_date' => ['nullable', 'date'],
             'scope' => ['nullable', 'string', 'max:10000'],
             'terms' => ['nullable', 'string', 'max:20000'],
