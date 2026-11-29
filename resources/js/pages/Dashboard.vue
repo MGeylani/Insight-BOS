@@ -1,68 +1,86 @@
 <script setup>
-import { Link } from '@inertiajs/vue3';
-import { Users, Briefcase, ListChecks, Wallet, Coins, ArrowLeft } from '@lucide/vue';
+import { computed, ref } from 'vue';
+import { Deferred, router, usePage } from '@inertiajs/vue3';
+import { Settings2, Eye, EyeOff, ChevronUp, ChevronDown, RotateCcw, Check, Loader2, TriangleAlert } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
-import Badge from '@/components/Badge.vue';
+import Btn from '@/components/Btn.vue';
+import WidgetBody from '@/components/dashboard/WidgetBody.vue';
 import { useAuth } from '@/lib/auth';
-import { formatDate, formatNumber } from '@/lib/format';
 
-defineProps({ stats: Object, rates: Array });
-const { user, can } = useAuth();
-
+const props = defineProps({ layout: Array });
+const page = usePage();
+const { user } = useAuth();
 const hour = new Date().getHours();
 const greeting = hour < 12 ? 'صباح الخير' : 'مساء الخير';
+const today = new Date().toLocaleDateString('ar', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-const upcoming = [
-    { icon: Users, label: 'العملاء والمبيعات', phase: 'المرحلة 2' },
-    { icon: Briefcase, label: 'المشاريع والعقود', phase: 'المرحلة 2' },
-    { icon: ListChecks, label: 'المهام بمستوى ClickUp', phase: 'المرحلة 3' },
-    { icon: Wallet, label: 'المالية والفواتير', phase: 'المرحلة 4' },
-];
+// Customising: reorder and show / hide cards, saved per person.
+const editing = ref(false);
+const draft = ref([]);
+const startEdit = () => { draft.value = props.layout.map((c) => ({ ...c })); editing.value = true; };
+const move = (i, dir) => { const j = i + dir; if (j < 0 || j >= draft.value.length) return; const a = draft.value; [a[i], a[j]] = [a[j], a[i]]; };
+const saving = ref(false);
+function save(reset = false) {
+    saving.value = true;
+    router.put('/dashboard/layout', reset ? { order: [], hidden: [], reset: true } : { order: draft.value.map((c) => c.key), hidden: draft.value.filter((c) => c.hidden).map((c) => c.key) }, {
+        preserveScroll: true,
+        onFinish: () => { saving.value = false; editing.value = false; },
+    });
+}
+const visible = computed(() => props.layout.filter((c) => !c.hidden));
+const groups = { personal: 'لي', management: 'للإدارة' };
 </script>
 
 <template>
     <AppLayout title="لوحة القيادة">
-        <section class="brand-gradient relative mb-8 overflow-hidden rounded-3xl px-8 py-10 text-white">
-            <img src="/images/logo-mark.svg" alt="" class="absolute -start-10 -bottom-16 w-72 opacity-10 brightness-0 invert" />
-            <p class="text-sm text-sky">{{ greeting }}</p>
-            <h1 class="mt-1 text-3xl font-bold">{{ user?.name }}</h1>
-            <p class="mt-2 max-w-xl text-white/75">هذه النسخة الأولى من منظومة Insight BOS: الحسابات والصلاحيات والإعدادات الأساسية جاهزة، والموديولات تُضاف تباعاً.</p>
+        <section class="brand-gradient relative mb-6 overflow-hidden rounded-3xl px-8 py-7 text-white">
+            <img src="/images/logo-mark.svg" alt="" class="absolute -start-10 -bottom-16 w-64 opacity-10 brightness-0 invert" />
+            <div class="relative flex flex-wrap items-end justify-between gap-4">
+                <div>
+                    <p class="text-sm text-sky">{{ greeting }}</p>
+                    <h1 class="mt-1 text-2xl font-bold sm:text-3xl">{{ user?.name }}</h1>
+                    <p class="mt-1 text-sm text-white/70">{{ today }}</p>
+                </div>
+                <button v-if="!editing" class="flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-sm hover:bg-white/20" @click="startEdit"><Settings2 class="size-4" /> تخصيص اللوحة</button>
+            </div>
         </section>
 
-        <div class="grid gap-6 lg:grid-cols-3">
-            <div class="card p-6">
-                <p class="text-sm text-slate-500">المستخدمون النشطون</p>
-                <p class="mt-2 text-4xl font-bold text-navy num">{{ stats.users }}</p>
-                <Link v-if="can('users.view')" href="/admin/users" class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">إدارة المستخدمين <ArrowLeft class="size-4" /></Link>
-            </div>
-
-            <div class="card p-6 lg:col-span-2">
-                <div class="flex items-center justify-between">
-                    <p class="flex items-center gap-2 font-semibold text-slate-800"><Coins class="size-5 text-brand" /> أسعار الصرف مقابل الدولار</p>
-                    <Link v-if="can('settings.exchange_rates')" href="/settings/currencies" class="text-sm font-medium text-brand hover:underline">تحديث</Link>
-                </div>
-                <div class="mt-4 grid gap-4 sm:grid-cols-2">
-                    <div v-for="r in rates" :key="r.code" class="rounded-xl border border-slate-200 p-4">
-                        <div class="flex items-center justify-between">
-                            <span class="text-sm text-slate-600">{{ r.name }}</span>
-                            <Badge :tone="r.rate === null ? 'red' : r.stale ? 'amber' : 'green'">{{ r.rate === null ? 'غير مُدخل' : r.stale ? 'ليس سعر اليوم' : 'محدّث' }}</Badge>
-                        </div>
-                        <p class="mt-2 text-2xl font-bold text-navy"><span class="num">{{ formatNumber(r.rate, 4) }}</span> <span class="text-sm font-medium text-slate-400">{{ r.code }}</span></p>
-                        <p class="text-xs text-slate-400">{{ r.date ? formatDate(r.date) : '—' }}</p>
-                    </div>
+        <!-- Customise -->
+        <div v-if="editing" class="card mb-6 p-5">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div><p class="font-semibold text-navy">تخصيص لوحتي</p><p class="text-xs text-slate-500">رتّب البطاقات وأظهر ما يهمك وأخفِ الباقي. تظهر لك فقط البطاقات التي تسمح بها صلاحياتك.</p></div>
+                <div class="flex gap-2">
+                    <Btn size="sm" variant="ghost" @click="save(true)"><RotateCcw class="size-3.5" /> الافتراضي</Btn>
+                    <Btn size="sm" variant="secondary" @click="editing = false">إلغاء</Btn>
+                    <Btn size="sm" :loading="saving" @click="save()"><Check class="size-3.5" /> حفظ</Btn>
                 </div>
             </div>
+            <ul class="divide-y divide-slate-100">
+                <li v-for="(c, i) in draft" :key="c.key" class="flex items-center gap-3 py-2 text-sm" :class="c.hidden ? 'opacity-50' : ''">
+                    <span class="flex flex-col">
+                        <button class="text-slate-400 hover:text-navy disabled:opacity-30" :disabled="i === 0" @click="move(i, -1)"><ChevronUp class="size-4" /></button>
+                        <button class="text-slate-400 hover:text-navy disabled:opacity-30" :disabled="i === draft.length - 1" @click="move(i, 1)"><ChevronDown class="size-4" /></button>
+                    </span>
+                    <span class="flex-1">{{ c.label }} <span class="text-xs text-slate-400">· {{ groups[c.group] }}</span></span>
+                    <button class="flex items-center gap-1 rounded-lg px-2 py-1 text-xs hover:bg-slate-100" @click="c.hidden = !c.hidden">
+                        <component :is="c.hidden ? EyeOff : Eye" class="size-4" /> {{ c.hidden ? 'مخفية' : 'ظاهرة' }}
+                    </button>
+                </li>
+            </ul>
         </div>
 
-        <h2 class="mt-10 mb-4 font-semibold text-slate-700">قادم في المراحل التالية</h2>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div v-for="m in upcoming" :key="m.label" class="card flex items-center gap-4 p-5">
-                <span class="flex size-11 items-center justify-center rounded-xl bg-navy-50 text-navy"><component :is="m.icon" class="size-5" /></span>
-                <div>
-                    <p class="font-medium text-slate-800">{{ m.label }}</p>
-                    <p class="text-xs text-slate-400">{{ m.phase }}</p>
-                </div>
-            </div>
+        <div class="grid grid-flow-row-dense gap-5 lg:grid-cols-3">
+            <section v-for="c in visible" :key="c.key" class="card p-5" :class="c.size === 2 ? 'lg:col-span-2' : ''">
+                <h2 class="mb-3 font-semibold text-navy">{{ c.label }}</h2>
+                <Deferred :data="'w_' + c.key">
+                    <template #fallback>
+                        <div class="space-y-2"><div class="h-4 w-2/3 animate-pulse rounded bg-slate-100" /><div class="h-4 w-1/2 animate-pulse rounded bg-slate-100" /><div class="h-4 w-3/4 animate-pulse rounded bg-slate-100" /></div>
+                    </template>
+                    <WidgetBody v-if="page.props['w_' + c.key]" :k="c.key" :d="page.props['w_' + c.key]" />
+                    <p v-else class="flex items-center gap-2 text-sm text-slate-500"><TriangleAlert class="size-4 text-amber-500" /> تعذّر تحميل هذه البطاقة.</p>
+                </Deferred>
+            </section>
         </div>
+        <p v-if="!visible.length" class="card p-8 text-center text-sm text-slate-500">كل البطاقات مخفية. اضغط «تخصيص اللوحة» لإظهار ما تريد.</p>
     </AppLayout>
 </template>

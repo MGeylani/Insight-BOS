@@ -30,6 +30,7 @@ class User extends Authenticatable
             'last_login_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'privacy_ack_at' => 'datetime',
+            'dashboard_layout' => 'array',
             'password' => 'hashed',
             'is_active' => 'boolean',
             'is_super_admin' => 'boolean',
