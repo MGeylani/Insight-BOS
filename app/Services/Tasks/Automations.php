@@ -40,7 +40,7 @@ class Automations
         'assign' => 'إسناد إلى', 'set_status' => 'تغيير الحالة', 'set_priority' => 'تغيير الأولوية', 'set_field' => 'تعيين حقل',
         'increment_field' => 'زيادة حقل رقمي', 'add_tag' => 'إضافة وسم', 'set_due' => 'تحديد التسليم بعد أيام',
         'create_subtask' => 'إنشاء مهمة فرعية', 'create_task' => 'إنشاء مهمة', 'apply_template' => 'تطبيق قالب',
-        'move_to_list' => 'نقل إلى قائمة', 'notify' => 'إشعار', 'send_for_review' => 'إرسال تسليمات المهمة للعميل',
+        'move_to_list' => 'نقل إلى قائمة', 'notify' => 'إشعار', 'post_channel' => 'النشر في قناة', 'send_for_review' => 'إرسال تسليمات المهمة للعميل',
     ];
 
     private static int $depth = 0;
@@ -255,19 +255,33 @@ class Automations
                 }
 
                 return 'إشعار';
+            case 'post_channel':
+                // A chat message from the automation, in the task's project channel or a chosen channel.
+                $channel = ($x['channel_id'] ?? 'project') === 'project'
+                    ? ($t?->project_id ? \App\Models\Channel::where('type', 'project')->where('project_id', $t->project_id)->first() : null)
+                    : \App\Models\Channel::whereIn('type', ['general', 'public', 'private', 'department', 'project'])->find((int) $x['channel_id']);
+                if (! $channel || $channel->archived_at) {
+                    throw ValidationException::withMessages(['channel' => 'القناة غير موجودة (قناة المشروع تُنشأ مع أعضائه) أو مؤرشفة.']);
+                }
+                $text = self::text($x['message'] ?? '{code} {title}: {status}', $t);
+                $content = [['type' => 'text', 'text' => $text]];
+                if ($t) {
+                    $content[] = ['type' => 'text', 'text' => ' '];
+                    $content[] = ['type' => 'text', 'text' => $t->code(), 'marks' => [['type' => 'link', 'attrs' => ['href' => url("/tasks/{$t->id}")]]]];
+                }
+                $doc = \App\Support\RichText::normalize(['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => $content]]]);
+                $m = \App\Models\Message::create(['channel_id' => $channel->id, 'user_id' => $user->id, 'body' => $doc, 'body_text' => \App\Support\RichText::toPlain($doc)]);
+                $channel->forceFill(['last_message_at' => $m->created_at])->save();
+                \App\Services\Comms\ChatNotifier::posted($m, $channel, $user, null);
+
+                return 'نشر في #'.$channel->name;
             case 'send_for_review':
                 // Deliverables of the task waiting to go to the client (draft, or new version after changes).
                 $task = $needTask();
-                $sent = [];
-                foreach (Deliverable::where('task_id', $task->id)->whereIn('status', ['draft', 'changes'])->get() as $d) {
-                    $latest = Deliverables::latest($d);
-                    if ($latest && ($d->status === 'draft' || (int) $d->sent_attachment_id !== $latest->id)) {
-                        Deliverables::send($d, $user);
-                        if (! empty($x['link'])) {
-                            Deliverables::makeLink($d, $user);
-                        }
-                        $sent[] = $d->title;
-                    }
+                $sent = array_map(fn ($d) => $d->title, Deliverables::sendReady($task, $user, ! empty($x['link'])));
+                // «بانتظار العميل» already sent the task's files by itself: nothing left is not an error.
+                if (! $sent && Deliverables::setting('auto_deliver') && Deliverable::where('task_id', $task->id)->where('status', 'sent')->exists()) {
+                    return 'أُرسل تلقائياً';
                 }
                 if (! $sent) {
                     throw ValidationException::withMessages(['deliverable' => 'لا تسليم جاهز للإرسال في هذه المهمة (ارفع نسخة جديدة في صفحة التسليم).']);

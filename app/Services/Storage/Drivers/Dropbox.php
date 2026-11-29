@@ -144,9 +144,9 @@ class Dropbox extends OAuthDriver
     }
 
     /** File content (streamed), for showing pasted images inside BOS. */
-    public function read(string $externalId): \Illuminate\Http\Client\Response
+    public function read(string $externalId, ?string $range = null): \Illuminate\Http\Client\Response
     {
-        $r = $this->call(fn () => $this->api()->accept('*/*')->withOptions(['stream' => true])
+        $r = $this->call(fn () => $this->api()->accept('*/*')->withOptions(['stream' => true])->withHeaders($range ? ['Range' => $range] : [])
             ->withHeaders(['Dropbox-API-Arg' => $this->arg(['path' => $externalId])])
             ->withBody('', 'text/plain')->post(self::CONTENT.'/files/download'));
 

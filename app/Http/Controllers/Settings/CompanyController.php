@@ -37,7 +37,7 @@ class CompanyController extends Controller
             'contracts' => ['terms_project' => Contracts::defaultTerms('project') ?? '', 'terms_retainer' => Contracts::defaultTerms('retainer') ?? ''],
             'portal' => [
                 'show_finance' => (bool) Deliverables::setting('show_finance'),
-                'invoice_on_approval' => (bool) Deliverables::setting('invoice_on_approval'),
+                'auto_deliver' => (bool) Deliverables::setting('auto_deliver'),
                 'link_days' => (int) Deliverables::setting('link_days'),
             ],
         ]);
@@ -98,7 +98,7 @@ class CompanyController extends Controller
     {
         $data = $request->validate([
             'show_finance' => ['boolean'],
-            'invoice_on_approval' => ['boolean'],
+            'auto_deliver' => ['boolean'],
             'link_days' => ['required', 'integer', 'between:1,90'],
         ]);
         foreach ($data as $k => $v) {

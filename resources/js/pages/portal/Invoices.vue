@@ -41,7 +41,7 @@ const typeLabel = { invoice: 'فاتورة', receipt: 'دفعة', refund: 'مب�
                         <td class="whitespace-nowrap">{{ formatDate(i.due_date) }}</td>
                         <td class="num whitespace-nowrap">{{ money(i.total, i.currency) }}</td>
                         <td class="num whitespace-nowrap">{{ money(i.balance, i.currency) }}</td>
-                        <td><Badge :tone="invoiceTone[i.status]">{{ invoiceStatuses[i.status] }}</Badge></td>
+                        <td><Badge :tone="invoiceTone[i.status]">{{ i.status === 'issued' ? 'مستحقة للدفع' : invoiceStatuses[i.status] }}</Badge></td>
                         <td><a :href="`/portal/invoices/${i.id}/pdf`" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-xs text-brand hover:underline"><FileDown class="size-4" /> PDF</a></td>
                     </tr>
                     <tr v-if="!invoices.length"><td colspan="8" class="py-8 text-center text-slate-500">لا فواتير.</td></tr>

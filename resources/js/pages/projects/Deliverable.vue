@@ -2,7 +2,7 @@
 // A deliverable from the team's side: versions, sending to the client, the review link, the client's decisions.
 import { computed, ref } from 'vue';
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { Upload, Send, Link2, Pencil, Trash2, AlertTriangle, ReceiptText, ListChecks, Unlink } from '@lucide/vue';
+import { Upload, Send, Link2, Pencil, Trash2, AlertTriangle, ReceiptText, ListChecks, Unlink, RotateCcw } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -37,6 +37,8 @@ const upload = (e) => {
 };
 const withLink = ref(props.portalUsers === 0);
 const send = () => router.post(`${base.value}/send`, { link: withLink.value }, keep);
+// Project manager: an approved deliverable goes back for another round while rounds remain.
+const reopen = () => { const note = prompt('سبب إعادة الفتح (يُحفظ في سجل القرارات):'); if (note !== null) router.post(`${base.value}/reopen`, { note }, keep); };
 const makeLink = () => router.post(`${base.value}/link`, {}, keep);
 const revoke = () => confirm('إلغاء رابط المراجعة؟ لن يعمل الرابط المرسل.') && router.delete(`${base.value}/link`, keep);
 const remove = () => confirm(d.value.sent_at ? 'إلغاء هذا التسليم؟ يبقى في سجل العميل ملغى.' : 'حذف هذا التسليم؟') && router.delete(base.value);
@@ -65,6 +67,7 @@ const save = () => f.put(base.value, { ...keep, onSuccess: () => (editing.value 
                     <Btn variant="secondary" @click="fileInput.click()"><Upload class="size-4" /> {{ d.file ? 'نسخة جديدة' : 'رفع الملف' }}</Btn>
                     <Btn variant="ghost" title="تعديل" @click="edit"><Pencil class="size-4" /></Btn>
                 </template>
+                <Btn v-if="can.reopen && d.status === 'approved'" variant="secondary" @click="reopen"><RotateCcw class="size-4" /> إعادة فتح</Btn>
                 <Btn v-if="can.edit && d.status !== 'approved' && d.status !== 'cancelled'" variant="ghost" :title="d.sent_at ? 'إلغاء التسليم' : 'حذف'" @click="remove"><Trash2 class="size-4" /></Btn>
             </template>
         </PageHeader>
@@ -118,7 +121,7 @@ const save = () => f.put(base.value, { ...keep, onSuccess: () => (editing.value 
                     <h3 class="mb-3 font-semibold text-navy">قرارات العميل</h3>
                     <ul v-if="reviews.length" class="space-y-3 text-sm">
                         <li v-for="r in reviews" :key="r.id">
-                            <p class="text-xs text-slate-500"><span class="font-medium" :class="r.decision === 'approved' ? 'text-emerald-700' : 'text-amber-700'">{{ r.decision === 'approved' ? 'اعتماد' : 'طلب تعديل' }}</span>
+                            <p class="text-xs text-slate-500"><span class="font-medium" :class="r.decision === 'approved' ? 'text-emerald-700' : 'text-amber-700'">{{ { approved: 'اعتماد', changes: 'طلب تعديل', reopened: 'إعادة فتح بعد الاعتماد' }[r.decision] ?? r.decision }}</span>
                                 <template v-if="r.version"> ن{{ r.version }}</template> · {{ r.author }}<template v-if="r.via === 'link'"> (رابط)</template> · {{ formatDateTime(r.created_at) }}</p>
                             <p v-if="r.note" class="whitespace-pre-line text-slate-700">{{ r.note }}</p>
                         </li>

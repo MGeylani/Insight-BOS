@@ -8,7 +8,7 @@ import Btn from '@/components/Btn.vue';
 import PeopleTokens from './PeopleTokens.vue';
 
 const open = defineModel({ type: Boolean, default: false });
-const props = defineProps({ automation: Object, preset: Object, location: Object, triggers: Object, actionTypes: Object, statuses: Array, fields: Array, templates: Array, lists: Array, users: Array, tags: Array, priorities: Object, types: Array });
+const props = defineProps({ automation: Object, preset: Object, location: Object, triggers: Object, actionTypes: Object, statuses: Array, fields: Array, templates: Array, lists: Array, users: Array, tags: Array, priorities: Object, types: Array, channels: { type: Array, default: () => [] } });
 const a = ref({});
 const errors = ref({});
 const busy = ref(false);
@@ -106,6 +106,10 @@ const groups = { not_started: 'لم تبدأ', active: 'نشطة', done: 'مكت
                         </template>
                         <select v-if="x.type === 'move_to_list'" v-model="x.list_id" class="field-input py-1.5"><option v-for="l in lists" :key="l.id" :value="l.id">{{ l.name }}</option></select>
                         <label v-if="x.type === 'send_for_review'" class="flex items-center gap-2 text-xs text-slate-600"><input v-model="x.link" type="checkbox" class="rounded" /> مع رابط مراجعة مؤقت (لمن لا حساب له)</label>
+                        <template v-if="x.type === 'post_channel'">
+                            <select v-model="x.channel_id" class="field-input py-1.5"><option value="project">قناة مشروع المهمة</option><option v-for="c in channels" :key="c.id" :value="c.id"># {{ c.name }}</option></select>
+                            <input v-model="x.message" class="field-input py-1.5" placeholder="النص ({code} {title} {status})" />
+                        </template>
                         <template v-if="x.type === 'notify'"><PeopleTokens v-model="x.users" :users="users" /><input v-model="x.message" class="field-input py-1.5" placeholder="النص ({code} {title} {status})" /></template>
                     </div>
                 </div>

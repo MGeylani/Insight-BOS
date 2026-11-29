@@ -84,9 +84,9 @@ class WebDav extends Driver
     }
 
     /** Stream a file back (for the "open" button). */
-    public function read(string $externalId): Response
+    public function read(string $externalId, ?string $range = null): Response
     {
-        $r = $this->call(fn () => $this->dav()->withOptions(['stream' => true])->get($this->url($externalId)));
+        $r = $this->call(fn () => $this->dav()->withOptions(['stream' => true])->withHeaders($range ? ['Range' => $range] : [])->get($this->url($externalId)));
 
         return $this->check($r, 'فشل قراءة الملف من WebDAV');
     }

@@ -48,6 +48,7 @@ class AutomationController extends Controller
             'fields' => CustomFields::forLocation($loc)->map->toUi()->values(),
             'templates' => TaskTemplate::orderBy('name')->get(['id', 'name', 'type']),
             'lists' => TaskList::visibleTo($user)->with('client:id,name')->orderBy('client_id')->limit(300)->get()->map(fn ($l) => ['id' => $l->id, 'name' => $l->name.' · '.$l->client?->name]),
+            'channels' => \App\Models\Channel::whereIn('type', ['general', 'public', 'department'])->whereNull('archived_at')->orderBy('name')->get(['id', 'name']),
             ...TaskPresenter::vocab(),
         ]);
     }

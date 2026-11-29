@@ -1,7 +1,7 @@
 <script setup>
 import { nextTick, onMounted, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
-import { MessageSquare, Reply, Pencil, Trash2, CheckCircle2, RotateCcw, UserCheck, Send, Lock } from '@lucide/vue';
+import { MessageSquare, Reply, Pencil, Trash2, CheckCircle2, RotateCcw, UserCheck, Send, Lock, Paperclip, X, FileText } from '@lucide/vue';
 import Avatar from '@/components/Avatar.vue';
 import Btn from '@/components/Btn.vue';
 import Dropdown from '@/components/Dropdown.vue';
@@ -22,15 +22,30 @@ const replyDraft = ref(null);
 const editing = ref(null);
 const editDraft = ref(null);
 const error = ref('');
+// Files attached to the comment being written: uploaded to the task now, tied to the comment when it is sent.
+// (The files of a task's last comment are what goes to the client when it moves to «بانتظار العميل».)
+const pending = ref([]);
+const uploading = ref(0);
+const picker = ref(null);
+async function attach(e) {
+    const list = [...(e.target.files ?? [])];
+    e.target.value = '';
+    for (const f of list) {
+        uploading.value++;
+        try { const a = await props.uploader(f); if (a?.id) pending.value.push({ id: a.id, name: a.name ?? f.name }); }
+        catch (err) { error.value = err?.message ?? 'تعذّر رفع الملف.'; }
+        finally { uploading.value--; }
+    }
+}
 
 function send(body, extra, done) {
-    if (!body || busy.value) return;
+    if ((!body && !extra.attachment_ids?.length) || busy.value) return;
     busy.value = true;
     router.post(`/tasks/${props.taskId}/comments`, { body, ...extra }, {
         ...keep, onSuccess: done, onFinish: () => (busy.value = false),
     });
 }
-const post = () => send(draft.value, { assigned_to: assignTo.value || null, ...(props.hasGuests ? { for_guests: forGuests.value } : {}) }, () => { draft.value = null; assignTo.value = ''; forGuests.value = false; composer.value?.clear(); });
+const post = () => send(draft.value, { assigned_to: assignTo.value || null, attachment_ids: pending.value.map((f) => f.id), ...(props.hasGuests ? { for_guests: forGuests.value } : {}) }, () => { draft.value = null; assignTo.value = ''; forGuests.value = false; pending.value = []; composer.value?.clear(); });
 const reply = (c) => send(replyDraft.value, { parent_id: c.id }, () => { replyDraft.value = null; replyFor.value = null; });
 const startEdit = (c) => { editing.value = c.id; editDraft.value = c.body; };
 const saveEdit = (c) => editDraft.value && router.patch(`/tasks/comments/${c.id}`, { body: editDraft.value }, { ...keep, onSuccess: () => (editing.value = null) });
@@ -71,6 +86,10 @@ onMounted(async () => {
                                 <div class="mt-2 flex justify-end gap-2"><Btn size="sm" variant="secondary" @click="editing = null">إلغاء</Btn><Btn size="sm" @click="saveEdit(m)">حفظ</Btn></div>
                             </div>
                             <RichView v-else :doc="m.body" class="mt-1" :class="m.resolved_at ? 'opacity-70' : ''" />
+                            <div v-if="m.files?.length" class="mt-1.5 flex flex-wrap gap-1.5">
+                                <a v-for="f in m.files" :key="f.id" :href="`/attachments/${f.id}/open`" target="_blank" rel="noopener" class="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 hover:border-brand hover:text-brand">
+                                    <FileText class="size-3.5 shrink-0" /><span class="max-w-52 truncate">{{ f.name }}</span></a>
+                            </div>
                             <div class="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                                 <button v-if="!i" type="button" class="flex items-center gap-1 hover:text-brand" @click="replyFor = c.id; replyDraft = null"><Reply class="size-3.5" /> رد</button>
                                 <template v-if="m.assignee && m.can_resolve">
@@ -101,13 +120,24 @@ onMounted(async () => {
         <div class="border-t border-slate-100 bg-slate-50/60 p-4">
             <RichEditor ref="composer" v-model="draft" :users="users" :uploader="uploader" compact placeholder="اكتب تعليقاً… @ للإشارة، الصق صورة مباشرة، Ctrl+Enter للإرسال" @submit="post" @error="(e) => (error = e)" />
             <p v-if="error" class="field-error">{{ error }}</p>
+            <div v-if="pending.length || uploading" class="mt-2 flex flex-wrap gap-1.5">
+                <span v-for="(f, i) in pending" :key="f.id" class="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700">
+                    <FileText class="size-3.5" /><span class="max-w-52 truncate">{{ f.name }}</span>
+                    <button type="button" class="text-slate-400 hover:text-red-600" title="إزالة من التعليق (يبقى في مرفقات المهمة)" @click="pending.splice(i, 1)"><X class="size-3.5" /></button>
+                </span>
+                <span v-if="uploading" class="text-xs text-slate-500">جارٍ الرفع…</span>
+            </div>
             <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+                <template v-if="uploader">
+                    <input ref="picker" type="file" multiple class="hidden" @change="attach" />
+                    <Btn variant="ghost" size="sm" title="إرفاق ملفات بالتعليق" @click="picker.click()"><Paperclip class="size-4" /> إرفاق</Btn>
+                </template>
                 <label v-if="hasGuests" class="me-auto flex items-center gap-1.5 text-xs text-slate-600" title="بدونها يبقى التعليق داخلياً لا يراه الضيوف (العميل)">
                     <input v-model="forGuests" type="checkbox" class="rounded" /> مرئي للضيوف</label>
                 <select v-if="!guest" v-model="assignTo" class="field-input w-auto py-1.5 text-sm" title="التعليق المسند يظهر للشخص كبند مطلوب حتى يُحل">
                     <option value="">بلا إسناد</option><option v-for="u in users" :key="u.id" :value="u.id">إسناد إلى {{ u.name }}</option>
                 </select>
-                <Btn :loading="busy" :disabled="!draft" @click="post"><Send class="size-4" /> إرسال</Btn>
+                <Btn :loading="busy" :disabled="(!draft && !pending.length) || uploading > 0" @click="post"><Send class="size-4" /> إرسال</Btn>
             </div>
         </div>
     </div>

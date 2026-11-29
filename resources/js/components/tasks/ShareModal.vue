@@ -42,7 +42,7 @@ const copy = async () => { await navigator.clipboard?.writeText(link.value.url);
 <template>
     <Modal v-model="open" :title="`مشاركة ${kind}: ${location?.name ?? ''}`" wide>
         <div class="space-y-5 text-sm">
-            <p class="text-slate-500">من تشاركه يرى كل مهام {{ kind }} (عرض وتعليق)، أو يعدّلها وينشئ مهاماً (تعديل)، أياً كانت صلاحياته العامة. <b>الضيف</b> (العميل أو متعاون خارجي) لا يرى إلا ما شوركه، ولا يرى المهام والتعليقات الداخلية ولا الوقت والتكاليف.</p>
+            <p class="text-slate-500">من تشاركه يرى كل مهام {{ kind }} (عرض وتعليق)، أو يعدّلها وينشئ مهاماً (تعديل)، أياً كانت صلاحياته العامة. <b>المتعاقد الخارجي</b> (ضيف) لا يرى إلا ما شوركه، ولا يرى المهام والتعليقات الداخلية ولا الوقت والتكاليف. العملاء لا يُشارَكون هنا: يتابعون من بوابة العميل.</p>
             <p v-if="error" class="rounded-xl bg-red-50 p-3 text-red-800">{{ error }}</p>
 
             <ul class="divide-y divide-slate-100 rounded-xl border border-slate-200">
@@ -71,7 +71,7 @@ const copy = async () => { await navigator.clipboard?.writeText(link.value.url);
                         <Btn size="sm" :disabled="!pick.user_id" :loading="busy" @click="add">مشاركة</Btn></div>
                 </div>
                 <div class="rounded-xl bg-slate-50 p-3">
-                    <p class="mb-2 flex items-center gap-1.5 font-semibold text-navy"><UserPlus class="size-4" /> دعوة ضيف</p>
+                    <p class="mb-2 flex items-center gap-1.5 font-semibold text-navy"><UserPlus class="size-4" /> دعوة متعاقد خارجي</p>
                     <input v-model="guest.name" class="field-input mb-2 py-1.5" placeholder="الاسم" />
                     <input v-model="guest.email" type="email" class="field-input mb-2 py-1.5" placeholder="البريد الإلكتروني" dir="ltr" />
                     <div class="flex gap-2"><select v-model="guest.level" class="field-input py-1.5"><option v-for="(l, k) in data.levels" :key="k" :value="k">{{ l }}</option></select>

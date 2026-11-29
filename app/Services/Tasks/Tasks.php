@@ -174,6 +174,11 @@ class Tasks
             if ($task->wasChanged('completed_at') && $task->completed_at && ($task->recurrence['on'] ?? null) === 'complete') {
                 Recurrence::spawn($task);
             }
+            if (isset($statusEvent) && $task->project_id && $statusEvent['to'] === \App\Services\Portal\Deliverables::setting('auto_deliver_status')
+                && ($actor = auth()->user() ?? $task->project?->manager) && ! $actor->is_guest) {
+                // «بانتظار العميل»: the files of the last comment go to the client's portal as a deliverable.
+                \App\Services\Portal\Deliverables::autoFromTask($task, $actor);
+            }
             if (isset($statusEvent)) {
                 $task->unsetRelation('status');
                 Automations::fire('status_changed', $task, $statusEvent);

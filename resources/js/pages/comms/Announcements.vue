@@ -37,6 +37,7 @@ const tones = { news: 'navy', circular: 'plum', policy: 'amber', event: 'sky' };
                 <div class="flex flex-wrap items-center gap-2">
                     <Pin v-if="a.pinned" class="size-4 text-orchid" />
                     <Badge :tone="tones[a.kind]">{{ a.kind_label }}</Badge>
+                    <Badge v-if="a.state !== 'published'" tone="amber">{{ a.state === 'scheduled' ? 'مجدول' : 'مسودة' }}</Badge>
                     <h2 class="text-base font-semibold text-navy" :class="a.read ? '' : 'font-bold'">{{ a.title }}</h2>
                     <span v-if="a.requires_ack && a.for_me" class="ms-auto">
                         <Badge v-if="a.acknowledged" tone="green"><CircleCheck class="size-3.5" /> اطّلعت</Badge>

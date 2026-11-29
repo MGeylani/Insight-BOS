@@ -180,7 +180,7 @@ class Widgets
     private static function cardAnnouncements(User $u): array
     {
         $read = \App\Models\AnnouncementRead::where('user_id', $u->id)->whereNotNull('read_at')->pluck('announcement_id')->flip();
-        $list = Announcements::visibleTo($u)->filter(fn ($a) => Announcements::inAudience($u, $a) || (int) $a->created_by === $u->id);
+        $list = Announcements::visibleTo($u)->filter(fn ($a) => $a->isPublished() && (Announcements::inAudience($u, $a) || (int) $a->created_by === $u->id));
 
         return ['items' => $list->sortByDesc(fn ($a) => [$a->isPinned() ? 1 : 0, $a->id])->take(4)->map(fn ($a) => [
             'id' => $a->id, 'title' => $a->title, 'kind' => \App\Models\Announcement::KINDS[$a->kind] ?? '', 'pinned' => $a->isPinned(),

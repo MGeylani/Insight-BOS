@@ -30,6 +30,6 @@ interface StorageProvider
     /** Delete (or move to the provider's trash) a file. A file that is already gone is not an error. */
     public function delete(string $externalId): void;
 
-    /** The file's content as a streamed HTTP response. */
-    public function read(string $externalId): \Illuminate\Http\Client\Response;
+    /** The file's content as a streamed HTTP response; $range ("bytes=0-1023") asks for part of it (206). */
+    public function read(string $externalId, ?string $range = null): \Illuminate\Http\Client\Response;
 }

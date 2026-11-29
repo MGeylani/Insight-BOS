@@ -70,7 +70,11 @@ class AnnouncementController extends Controller
         abort_unless(Announcements::canAnnounce($request->user()), 403);
         $a = Announcements::create($this->validated($request), $request->user());
 
-        return redirect("/announcements/{$a->id}")->with('success', 'نُشر الإعلان وأُبلغ المعنيون.');
+        return redirect("/announcements/{$a->id}")->with('success', match ($a->state()) {
+            'draft' => 'حُفظت المسودة. لن يراها أحد حتى تنشرها.',
+            'scheduled' => 'جُدول الإعلان للنشر '.$a->publish_at->format('Y-m-d H:i').'.',
+            default => 'نُشر الإعلان وأُبلغ المعنيون.',
+        });
     }
 
     public function update(Request $request, Announcement $announcement): RedirectResponse
@@ -79,6 +83,15 @@ class AnnouncementController extends Controller
         Announcements::update($announcement, $this->validated($request), $request->user());
 
         return back()->with('success', 'حُفظ الإعلان.');
+    }
+
+    /** Publish a draft or a scheduled announcement now. */
+    public function publish(Request $request, Announcement $announcement): RedirectResponse
+    {
+        abort_unless(Announcements::canManage($request->user(), $announcement), 403);
+        Announcements::publish($announcement, $request->user());
+
+        return back()->with('success', 'نُشر الإعلان وأُبلغ المعنيون.');
     }
 
     public function destroy(Request $request, Announcement $announcement): RedirectResponse
@@ -119,6 +132,8 @@ class AnnouncementController extends Controller
             'pinned_until' => ['nullable', 'date'],
             'requires_ack' => ['boolean'],
             'ack_due' => ['nullable', 'date'],
+            'mode' => ['nullable', Rule::in(['publish', 'draft', 'schedule'])],
+            'publish_at' => ['nullable', 'date'],
         ]);
     }
 
@@ -145,7 +160,9 @@ class AnnouncementController extends Controller
             'requires_ack' => $a->requires_ack,
             'ack_due' => $a->ack_due?->toDateString(),
             'author' => $a->author?->name,
-            'created_at' => $a->created_at->toIso8601String(),
+            'created_at' => ($a->published_at ?? $a->created_at)->toIso8601String(),
+            'state' => $a->state(),
+            'publish_at' => $a->publish_at?->format('Y-m-d\TH:i'),
             'read' => (bool) $r?->read_at || $mine,
             'acknowledged' => (bool) $r?->acknowledged_at,
             'for_me' => $forMe,
