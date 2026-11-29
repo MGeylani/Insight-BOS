@@ -663,6 +663,11 @@ Route::middleware('auth')->group(function () {
 
     Route::prefix('settings')->name('settings.')->group(function () {
         Route::middleware('can:settings.manage')->group(function () {
+            // Import from Excel / CSV at launch.
+            Route::get('import', [\App\Http\Controllers\Settings\ImportController::class, 'index'])->name('import');
+            Route::get('import/template/{type}', [\App\Http\Controllers\Settings\ImportController::class, 'template'])->name('import.template');
+            Route::post('import', [\App\Http\Controllers\Settings\ImportController::class, 'upload'])->middleware('throttle:30,1')->name('import.upload');
+            Route::post('import/run', [\App\Http\Controllers\Settings\ImportController::class, 'run'])->name('import.run');
             Route::get('company', [CompanyController::class, 'edit'])->name('company');
             Route::put('company', [CompanyController::class, 'update'])->name('company.update');
             Route::put('quote-defaults', [CompanyController::class, 'updateQuotes'])->name('quote-defaults.update');
