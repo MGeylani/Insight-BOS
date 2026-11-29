@@ -8,6 +8,10 @@ import AttendancePill from '@/components/AttendancePill.vue';
 import { navigation } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth';
 import { initials } from '@/lib/format';
+import { live, bindLive } from '@/lib/live';
+
+bindLive();
+const badge = (key) => live[key] ?? page.props[key] ?? 0;
 
 defineProps({ title: String, wide: Boolean });
 
@@ -86,8 +90,8 @@ const logout = () => router.post('/logout');
                             >
                                 <component :is="item.icon" class="size-[18px] shrink-0" />
                                 <span :class="collapsed ? 'lg:hidden' : ''">{{ item.label }}</span>
-                                <span v-if="item.badge && page.props[item.badge]" class="num ms-auto rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white"
-                                    :class="collapsed ? 'lg:absolute lg:-top-0.5 lg:end-1 lg:ms-0' : ''">{{ page.props[item.badge] > 99 ? '99+' : page.props[item.badge] }}</span>
+                                <span v-if="item.badge && badge(item.badge)" class="num ms-auto rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white"
+                                    :class="collapsed ? 'lg:absolute lg:-top-0.5 lg:end-1 lg:ms-0' : ''">{{ badge(item.badge) > 99 ? '99+' : badge(item.badge) }}</span>
                             </Link>
                             <span v-else class="flex cursor-default items-center gap-3 rounded-xl px-3 py-2 text-sm text-white/40" :class="collapsed ? 'lg:justify-center lg:px-0' : ''"
                                 @mouseenter="showTip($event, item.label + ' (قريباً)')" @mouseleave="hideTip">

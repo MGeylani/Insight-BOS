@@ -35,6 +35,7 @@ class HandleInertiaRequests extends Middleware
                 'error' => fn () => $request->session()->get('error'),
             ],
             'notifications_unread' => fn () => $user ? $user->unreadNotifications()->count() : 0,
+            'chat_unread' => fn () => $user ? \App\Services\Comms\Chat::unreadTotal($user) : 0,
             // The running timer, shown in the header on every page.
             'timer' => function () use ($user) {
                 if (! $user || ! $user->hasPermission('tasks.track_time')) {

@@ -72,4 +72,6 @@
     .rich-content .mention { @apply rounded bg-brand/10 px-1 font-semibold text-brand; }
     .rich-content .rich-image { @apply my-2 max-h-[28rem] max-w-full rounded-lg border border-slate-200; }
     .rich-content p.is-editor-empty:first-child::before { content: attr(data-placeholder); @apply pointer-events-none float-start h-0 text-slate-400; }
+    .chat-body .rich-content > * + * { @apply mt-1; }
+    .chat-body .rich-content .rich-image { @apply my-1 max-h-72; }
 }

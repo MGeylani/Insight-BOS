@@ -19,6 +19,8 @@ const props = defineProps({
     uploader: { type: Function, default: null },
     compact: Boolean,
     toolbar: { type: Boolean, default: true },
+    // Chat: Enter sends, Shift+Enter starts a new line.
+    enterSends: Boolean,
 });
 const emit = defineEmits(['update:modelValue', 'blur', 'submit', 'error']);
 const uploading = ref(0);
@@ -96,6 +98,7 @@ const editor = useEditor({
         },
         handleKeyDown: (view, event) => {
             if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { emit('submit'); return true; }
+            if (props.enterSends && event.key === 'Enter' && !event.shiftKey && !event.isComposing && !(sug.open && sug.items.length)) { emit('submit'); return true; }
             return false;
         },
     },

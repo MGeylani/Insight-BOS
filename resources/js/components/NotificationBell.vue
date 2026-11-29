@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { Bell } from '@lucide/vue';
 import { formatDateTime } from '@/lib/format';
+import { live } from '@/lib/live';
 
 const page = usePage();
 const polled = ref(null);
@@ -33,6 +34,8 @@ async function poll() {
         if (!r.ok) return;
         const d = await r.json();
         polled.value = d.unread;
+        live.chat_unread = d.chat_unread ?? null;
+        live.notifications_unread = d.unread;
         since = d.now;
         for (const n of d.fresh.slice().reverse()) {
             toasts.value.push(n);
