@@ -130,6 +130,7 @@ const btnLink = 'inline-flex items-center gap-2 rounded-xl border border-slate-3
                                 <div><dt class="text-xs text-slate-500">التجديد</dt><dd class="mt-0.5">{{ c.auto_renew ? 'تلقائي' : 'باتفاق' }}</dd></div>
                             </template>
                             <div v-if="c.notice_days"><dt class="text-xs text-slate-500">مهلة الإخطار</dt><dd class="mt-0.5"><span class="num">{{ c.notice_days }}</span> يوماً</dd></div>
+                            <div v-if="c.revision_rounds !== null && c.revision_rounds !== undefined"><dt class="text-xs text-slate-500">جولات التعديل</dt><dd class="mt-0.5"><span class="num">{{ c.revision_rounds }}</span> لكل تسليم</dd></div>
                         </dl>
 
                         <div v-if="c.scope" class="mt-5 text-sm"><p class="mb-1 font-semibold text-navy">نطاق العمل</p><p class="whitespace-pre-line leading-relaxed text-slate-700">{{ c.scope }}</p></div>

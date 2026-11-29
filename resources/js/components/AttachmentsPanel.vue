@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { Paperclip, Upload, ExternalLink, RotateCw, Trash2, FileText, FileImage, FileVideo, FileArchive, File as FileIcon, AlertTriangle, CloudOff, MessageSquareDot } from '@lucide/vue';
+import { Paperclip, Upload, ExternalLink, RotateCw, Trash2, FileText, FileImage, FileVideo, FileArchive, File as FileIcon, AlertTriangle, CloudOff, MessageSquareDot, Eye, EyeOff } from '@lucide/vue';
 import Badge from '@/components/Badge.vue';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime } from '@/lib/format';
@@ -31,6 +31,7 @@ function send(list) {
     });
 }
 const drop = (e) => { dragging.value = false; send(e.dataTransfer?.files); };
+const toggleClient = (a) => router.patch(`/attachments/${a.id}/client-visible`, { visible: !a.client_visible }, keep);
 const retry = (a) => router.post(`/attachments/${a.id}/retry`, {}, keep);
 const destroy = (a) => confirm(`حذف «${a.name}»؟${a.status === 'uploaded' ? ' سيُنقل من خدمة التخزين إلى سلة المحذوفات.' : ''}`) && router.delete(`/attachments/${a.id}`, keep);
 
@@ -74,6 +75,11 @@ const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.m
                 </div>
                 <span v-if="a.version > 1" class="num rounded bg-slate-100 px-1.5 text-xs text-slate-500">ن{{ a.version }}</span>
                 <Link v-if="proofBase && a.proofable" :href="`${proofBase}/${a.id}`" class="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-brand hover:bg-brand/10" title="مراجعة بتعليقات على الصورة أو الفيديو"><MessageSquareDot class="size-4" /> تدقيق</Link>
+                <button v-if="files.can_share" type="button" class="flex items-center gap-1 rounded-lg px-2 py-1 text-xs"
+                    :class="a.client_visible ? 'bg-sky/15 text-navy' : 'text-slate-400 hover:bg-slate-100 hover:text-navy'"
+                    :title="a.client_visible ? 'ظاهر للعميل في بوابته — اضغط للإخفاء' : 'مخفي عن العميل — اضغط لإظهاره في بوابته'" @click="toggleClient(a)">
+                    <Eye v-if="a.client_visible" class="size-4" /><EyeOff v-else class="size-4" /><span v-if="a.client_visible">للعميل</span>
+                </button>
                 <Badge v-if="a.status === 'failed'" tone="red">فشل الرفع</Badge>
                 <Badge v-else-if="a.status === 'pending'" tone="amber">قيد الرفع</Badge>
                 <a v-if="a.status === 'uploaded'" :href="`/attachments/${a.id}/open`" target="_blank" rel="noopener" class="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-brand" title="فتح في الخدمة"><ExternalLink class="size-4" /></a>

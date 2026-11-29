@@ -157,7 +157,7 @@ class TaskAutomationTest extends TestCase
         $this->post("/tasks/{$t->id}/comments", ['body' => json_encode(['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'ملاحظة']]]]])]);
         $this->assertSame('error', AutomationRun::where('automation_id', $bad->id)->value('status'));
 
-        $this->get('/tasks/automations')->assertOk()->assertInertia(fn (Assert $page) => $page->component('tasks/Automations')->has('automations', 4)->has('recipes', 6));
+        $this->get('/tasks/automations')->assertOk()->assertInertia(fn (Assert $page) => $page->component('tasks/Automations')->has('automations', 4)->has('recipes', 9));
     }
 
     public function test_automations_cannot_loop_forever(): void

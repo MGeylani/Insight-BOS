@@ -2,20 +2,32 @@
 
 namespace App\Services\Storage;
 
+use App\Models\Announcement;
+use App\Models\Asset;
 use App\Models\Attachment;
+use App\Models\Channel;
 use App\Models\Client;
 use App\Models\Contract;
+use App\Models\Deliverable;
+use App\Models\Employee;
+use App\Models\Expense;
+use App\Models\Invoice;
 use App\Models\Project;
 use App\Models\Quote;
-use App\Models\Task;
 use App\Models\StorageConnection;
+use App\Models\Task;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Comms\Announcements;
+use App\Services\Comms\Chat;
+use App\Services\Finance\Expenses;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The only place that uploads, retries and deletes attachments.
@@ -33,13 +45,17 @@ class Attachments
         'contract' => [Contract::class, 'crm'],
         'quote' => [Quote::class, 'crm'],
         'task' => [Task::class, 'tasks'],
-        'invoice' => [\App\Models\Invoice::class, 'finance'],
-        'expense' => [\App\Models\Expense::class, 'finance'],
-        'employee' => [\App\Models\Employee::class, 'hr'],
-        'asset' => [\App\Models\Asset::class, 'assets'],
-        'channel' => [\App\Models\Channel::class, 'comms'],
-        'announcement' => [\App\Models\Announcement::class, 'comms'],
+        'invoice' => [Invoice::class, 'finance'],
+        'expense' => [Expense::class, 'finance'],
+        'employee' => [Employee::class, 'hr'],
+        'asset' => [Asset::class, 'assets'],
+        'channel' => [Channel::class, 'comms'],
+        'announcement' => [Announcement::class, 'comms'],
+        'deliverable' => [Deliverable::class, 'projects'],
     ];
+
+    /** Record types whose files can be shown to the client in the portal's file library. */
+    public const CLIENT_SHAREABLE = ['client', 'project'];
 
     private const TEMP_DIR = 'attachment-uploads';
 
@@ -53,16 +69,16 @@ class Attachments
     public static function can(User $user, Model $owner, string $action): bool
     {
         // Expense receipts: whoever sees the expense views them; its submitter (while pending), approvers and finance add or remove them.
-        if ($owner instanceof \App\Models\Expense) {
-            return $action === 'view' ? $owner->isVisibleTo($user) : \App\Services\Finance\Expenses::canAttach($user, $owner);
+        if ($owner instanceof Expense) {
+            return $action === 'view' ? $owner->isVisibleTo($user) : Expenses::canAttach($user, $owner);
         }
         // Chat files: readers of the channel see them, anyone who may post there uploads them.
-        if ($owner instanceof \App\Models\Channel) {
-            return $action === 'view' ? \App\Services\Comms\Chat::canRead($user, $owner) : \App\Services\Comms\Chat::canPost($user, $owner);
+        if ($owner instanceof Channel) {
+            return $action === 'view' ? Chat::canRead($user, $owner) : Chat::canPost($user, $owner);
         }
         // Announcement files: its readers see them, whoever manages it adds or removes them.
-        if ($owner instanceof \App\Models\Announcement) {
-            return $action === 'view' ? \App\Services\Comms\Announcements::canSee($user, $owner) : \App\Services\Comms\Announcements::canManage($user, $owner);
+        if ($owner instanceof Announcement) {
+            return $action === 'view' ? Announcements::canSee($user, $owner) : Announcements::canManage($user, $owner);
         }
         $module = self::TYPES[$owner->getMorphClass()][1] ?? null;
 
@@ -90,6 +106,7 @@ class Attachments
             'id' => $owner->getKey(),
             'items' => self::listFor($owner, $user),
             'can_upload' => self::can($user, $owner, 'edit'),
+            'can_share' => in_array($owner->getMorphClass(), self::CLIENT_SHAREABLE, true) && self::can($user, $owner, 'edit'),
             'policy' => self::policy(),
         ];
     }
@@ -105,12 +122,44 @@ class Attachments
             ->map(fn (Attachment $a) => [
                 ...$a->only('id', 'name', 'size', 'mime', 'status', 'provider', 'attempts', 'version'),
                 'proofable' => $owner->getMorphClass() === 'task' && $a->isProofable(),
+                'client_visible' => (bool) $a->client_visible,
                 'error' => $a->status === 'failed' ? $a->error : null,
                 'uploader' => $a->uploader?->name,
                 'created_at' => $a->created_at?->toIso8601String(),
                 'can_delete' => $canEdit,
                 'can_retry' => $canEdit && $a->status !== 'uploaded',
             ])->all();
+    }
+
+    /**
+     * Send the file's bytes through BOS (the temporary copy while the upload is pending, else read from the
+     * provider). Used where the reader has no access to the agency's storage account: the client portal.
+     */
+    public static function stream(Attachment $a, bool $download = false): Response
+    {
+        $headers = [
+            'Content-Type' => $a->mime ?: 'application/octet-stream',
+            'Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename*=UTF-8\'\''.rawurlencode($a->name),
+            'Cache-Control' => 'private, max-age=3600',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+        if ($a->temp_path && Storage::disk('local')->exists($a->temp_path)) {
+            return response()->file(Storage::disk('local')->path($a->temp_path), $headers);
+        }
+        abort_unless($a->isUploaded() && $a->storageConnection, 404);
+        try {
+            $remote = Providers::driver($a->storageConnection)->read($a->external_id);
+        } catch (StorageException $e) {
+            abort(502, $e->getMessage());
+        }
+        $body = $remote->toPsrResponse()->getBody();
+
+        return new StreamedResponse(function () use ($body) {
+            while (! $body->eof()) {
+                echo $body->read(1024 * 256);
+                flush();
+            }
+        }, 200, $headers);
     }
 
     public static function store(Model $owner, UploadedFile $file, User $user): Attachment

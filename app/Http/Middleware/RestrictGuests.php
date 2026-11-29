@@ -9,7 +9,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Guests (clients and outside collaborators) use only the task pages: the tasks shared with them, My Work,
  * the inbox, files and proofing on those tasks, and their profile. Everything else is closed to them,
- * whatever permissions a guest account might be given by mistake.
+ * whatever permissions a guest account might be given by mistake. Client portal accounts (guests tied to a
+ * client) also have /portal, which becomes their home page.
  */
 class RestrictGuests
 {
@@ -32,11 +33,15 @@ class RestrictGuests
             return $next($request);
         }
         $name = $request->route()?->getName();
-        if ($name === null || in_array($name, self::ALLOWED, true) || str_starts_with($name, 'password.') || $name === 'login') {
+        if ($name === null || in_array($name, self::ALLOWED, true) || str_starts_with($name, 'password.') || $name === 'login' || str_starts_with($name, 'review.')) {
+            return $next($request);
+        }
+        // Client portal accounts: the portal is their home.
+        if ($user->isPortal() && str_starts_with($name, 'portal.')) {
             return $next($request);
         }
         if ($name === 'dashboard') {
-            return redirect('/my-work');
+            return redirect($user->isPortal() ? '/portal' : '/my-work');
         }
         abort(403, 'هذه الصفحة غير متاحة لحسابات الضيوف.');
     }

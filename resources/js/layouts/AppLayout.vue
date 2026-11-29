@@ -38,7 +38,7 @@ const hideTip = () => (tip.value = null);
 
 const sections = computed(() =>
     navigation
-        .map((s) => ({ ...s, items: s.items.filter((i) => (user.value?.is_guest ? i.guest : (!i.perm || (Array.isArray(i.perm) ? i.perm.some(can) : can(i.perm))) && !(i.unless && can(i.unless)))) }))
+        .map((s) => ({ ...s, items: s.items.filter((i) => (user.value?.is_guest ? i.guest && (!i.portal || user.value?.is_portal) : !i.portal && (!i.perm || (Array.isArray(i.perm) ? i.perm.some(can) : can(i.perm))) && !(i.unless && can(i.unless)))) }))
         .filter((s) => s.items.length),
 );
 

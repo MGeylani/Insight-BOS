@@ -96,7 +96,8 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
+            // Links to set a password are sent by hand to clients and guests (no outgoing mail), so they last 3 days.
+            'expire' => (int) env('AUTH_PASSWORD_RESET_EXPIRE', 4320),
             'throttle' => 60,
         ],
     ],

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Hr\Schedule;
 use App\Support\Permissions;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -39,6 +40,22 @@ class User extends Authenticatable
             'capacity_hours' => 'float',
             'work_days' => 'array',
         ];
+    }
+
+    /** Client portal account: a guest tied to one client (and one of its contacts). */
+    public function isPortal(): bool
+    {
+        return $this->is_guest && $this->client_id !== null;
+    }
+
+    public function portalClient(): BelongsTo
+    {
+        return $this->belongsTo(Client::class, 'client_id');
+    }
+
+    public function contact(): BelongsTo
+    {
+        return $this->belongsTo(Contact::class);
     }
 
     /** Access to clients, projects or lists shared with this person (see Services\Tasks\Access). */
@@ -87,7 +104,7 @@ class User extends Authenticatable
     /** Working days (0 = Sunday … 6 = Saturday). @return list<int> */
     public function workDays(): array
     {
-        return \App\Services\Hr\Schedule::workDays($this);
+        return Schedule::workDays($this);
     }
 
     /** Seen in the last 5 minutes (any request). */

@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
 use App\Services\ActivityLogger;
+use App\Services\Finance\Invoices;
+use App\Services\Portal\Deliverables;
 use App\Services\Sales\Contracts;
 use App\Services\Sales\Quotes;
 use Illuminate\Http\RedirectResponse;
@@ -27,12 +29,17 @@ class CompanyController extends Controller
             'company' => $values,
             'quotes' => ['validity_days' => Quotes::validityDays(), 'default_terms' => Quotes::defaultTerms() ?? ''],
             'invoices' => [
-                'payment_days' => \App\Services\Finance\Invoices::paymentDays(),
-                'default_terms' => \App\Services\Finance\Invoices::defaultTerms() ?? '',
-                'payment_details' => \App\Services\Finance\Invoices::defaultPaymentDetails() ?? '',
+                'payment_days' => Invoices::paymentDays(),
+                'default_terms' => Invoices::defaultTerms() ?? '',
+                'payment_details' => Invoices::defaultPaymentDetails() ?? '',
                 'retainer_lead_days' => (int) (Setting::get('invoices.retainer_lead_days') ?: config('finance.retainer_lead_days', 7)),
             ],
             'contracts' => ['terms_project' => Contracts::defaultTerms('project') ?? '', 'terms_retainer' => Contracts::defaultTerms('retainer') ?? ''],
+            'portal' => [
+                'show_finance' => (bool) Deliverables::setting('show_finance'),
+                'invoice_on_approval' => (bool) Deliverables::setting('invoice_on_approval'),
+                'link_days' => (int) Deliverables::setting('link_days'),
+            ],
         ]);
     }
 
@@ -84,6 +91,22 @@ class CompanyController extends Controller
         ActivityLogger::log('settings.invoices', null, 'تعديل إعدادات الفواتير');
 
         return back()->with('success', 'تم حفظ إعدادات الفواتير.');
+    }
+
+    /** Client portal switches. */
+    public function updatePortal(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'show_finance' => ['boolean'],
+            'invoice_on_approval' => ['boolean'],
+            'link_days' => ['required', 'integer', 'between:1,90'],
+        ]);
+        foreach ($data as $k => $v) {
+            Setting::put("portal.$k", $k === 'link_days' ? (int) $v : (bool) $v);
+        }
+        ActivityLogger::log('settings.portal', null, 'تعديل إعدادات بوابة العميل');
+
+        return back()->with('success', 'تم حفظ إعدادات بوابة العميل.');
     }
 
     /** Default terms text for new contracts, one per contract type. */

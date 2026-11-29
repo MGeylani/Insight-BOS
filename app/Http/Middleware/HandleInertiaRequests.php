@@ -3,7 +3,12 @@
 namespace App\Http\Middleware;
 
 use App\Models\Setting;
+use App\Models\Team;
+use App\Services\Comms\Announcements;
+use App\Services\Comms\Chat;
 use App\Services\ExchangeRates;
+use App\Services\Hr\Attendance;
+use App\Services\Tasks\TimeTracking;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -27,25 +32,27 @@ class HandleInertiaRequests extends Middleware
                     'email' => $user->email,
                     'is_super_admin' => $user->is_super_admin,
                     'is_guest' => (bool) $user->is_guest,
+                    'is_portal' => $user->isPortal(),
                 ] : null,
                 'permissions' => $user ? ($user->is_super_admin ? ['*' => 'all'] : $user->permissionMap()) : [],
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
+                'link' => fn () => $request->session()->get('link'),
             ],
             'notifications_unread' => fn () => $user ? $user->unreadNotifications()->count() : 0,
-            'chat_unread' => fn () => $user ? \App\Services\Comms\Chat::unreadTotal($user) : 0,
-            'announcements_unread' => fn () => $user ? \App\Services\Comms\Announcements::unreadCount($user) : 0,
+            'chat_unread' => fn () => $user ? Chat::unreadTotal($user) : 0,
+            'announcements_unread' => fn () => $user ? Announcements::unreadCount($user) : 0,
             // Circulars waiting for "I have read it", shown as a banner on every page.
-            'pending_ack' => fn () => $user ? \App\Services\Comms\Announcements::pendingAck($user)->take(3)
+            'pending_ack' => fn () => $user ? Announcements::pendingAck($user)->take(3)
                 ->map(fn ($a) => ['id' => $a->id, 'title' => $a->title, 'ack_due' => $a->ack_due?->toDateString()])->values() : [],
             // The running timer, shown in the header on every page.
             'timer' => function () use ($user) {
                 if (! $user || ! $user->hasPermission('tasks.track_time')) {
                     return null;
                 }
-                $e = \App\Services\Tasks\TimeTracking::running($user);
+                $e = TimeTracking::running($user);
                 $task = $e?->task;
 
                 return $e ? [
@@ -58,13 +65,13 @@ class HandleInertiaRequests extends Middleware
                 if (! $user || $user->is_guest) {
                     return null;
                 }
-                $open = \App\Services\Hr\Attendance::open($user);
+                $open = Attendance::open($user);
 
-                return ['open' => $open?->check_in_at->toIso8601String(), 'today_minutes' => \App\Services\Hr\Attendance::todayMinutes($user)];
+                return ['open' => $open?->check_in_at->toIso8601String(), 'today_minutes' => Attendance::todayMinutes($user)];
             },
             // Teams, so people pickers can add a whole team at once.
             'teams' => fn () => $user && ! $user->is_guest
-                ? \App\Models\Team::with('members:id')->orderBy('name')->get(['id', 'name', 'leader_id'])
+                ? Team::with('members:id')->orderBy('name')->get(['id', 'name', 'leader_id'])
                     ->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'members' => array_values(array_unique(array_filter([$t->leader_id, ...$t->members->pluck('id')->all()])))])
                 : [],
             'alerts' => fn () => [

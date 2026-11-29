@@ -49,6 +49,7 @@ const groups = { not_started: 'لم تبدأ', active: 'نشطة', done: 'مكت
                     </template>
                     <select v-if="a.trigger === 'field_changed'" v-model="a.trigger_config.field_id" class="field-input py-1.5"><option :value="null">أي حقل</option><option v-for="f in fields" :key="f.id" :value="f.id">{{ f.name }}</option></select>
                     <select v-if="a.trigger === 'assignee_added'" v-model="a.trigger_config.user_id" class="field-input py-1.5"><option :value="null">أي شخص</option><option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option></select>
+                    <select v-if="a.trigger === 'client_decision'" v-model="a.trigger_config.decision" class="field-input py-1.5"><option value="">أي قرار</option><option value="approved">اعتمد</option><option value="changes">طلب تعديلات</option></select>
                     <label v-if="a.trigger === 'due_soon'" class="flex items-center gap-2">قبل <input v-model.number="a.trigger_config.hours" type="number" min="1" class="field-input w-20 py-1.5" placeholder="24" /> ساعة</label>
                     <template v-if="a.trigger === 'status_stale'">
                         <select v-model="a.trigger_config.status" class="field-input py-1.5"><option value="">أي حالة</option><option v-for="s in statuses" :key="s.id" :value="s.name">{{ s.name }}</option></select>
@@ -104,6 +105,7 @@ const groups = { not_started: 'لم تبدأ', active: 'نشطة', done: 'مكت
                             <input v-model="x.list_name" class="field-input py-1.5" placeholder="اسم القائمة ({month} = الشهر)" />
                         </template>
                         <select v-if="x.type === 'move_to_list'" v-model="x.list_id" class="field-input py-1.5"><option v-for="l in lists" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+                        <label v-if="x.type === 'send_for_review'" class="flex items-center gap-2 text-xs text-slate-600"><input v-model="x.link" type="checkbox" class="rounded" /> مع رابط مراجعة مؤقت (لمن لا حساب له)</label>
                         <template v-if="x.type === 'notify'"><PeopleTokens v-model="x.users" :users="users" /><input v-model="x.message" class="field-input py-1.5" placeholder="النص ({code} {title} {status})" /></template>
                     </div>
                 </div>
