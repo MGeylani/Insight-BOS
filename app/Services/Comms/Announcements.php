@@ -52,7 +52,8 @@ class Announcements
 
     public static function inAudience(User $user, Announcement $a): bool
     {
-        if (! $user->is_active || $user->is_guest) {
+        // Drafts and scheduled announcements are for whoever manages them until they are published.
+        if (! $user->is_active || $user->is_guest || ! $a->isPublished()) {
             return false;
         }
         $ids = array_map('intval', (array) $a->audience_ids);
@@ -98,22 +99,88 @@ class Announcements
         return $q->orderBy('name')->get(['id', 'name']);
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * $data['mode']: publish (now, the default) | draft | schedule (with publish_at). People hear about it when it is
+     * actually published.
+     *
+     * @param  array<string, mixed>  $data
+     */
     public static function create(array $data, User $user): Announcement
     {
+        [$mode, $at] = self::timing($data);
         $data = self::clean($data);
-        $a = Announcement::create($data + ['created_by' => $user->id]);
-        ActivityLogger::log('comms.announcement_published', $a, "نشر الإعلان «{$a->title}»");
-        self::notify($a, self::recipients($a)->where('id', '!=', $user->id), $user);
-        // The author has read it, and does not have to confirm their own circular.
-        AnnouncementRead::create(['announcement_id' => $a->id, 'user_id' => $user->id, 'read_at' => now(), 'acknowledged_at' => $a->requires_ack ? now() : null]);
+        $a = Announcement::create($data + ['created_by' => $user->id, 'publish_at' => $mode === 'schedule' ? $at : null]);
+        if ($mode === 'publish') {
+            self::publish($a, $user);
+        } else {
+            ActivityLogger::log('comms.announcement_saved', $a, $mode === 'schedule' ? "جدولة الإعلان «{$a->title}» للنشر {$at->format('Y-m-d H:i')}" : "مسودة إعلان «{$a->title}»");
+        }
 
         return $a;
+    }
+
+    /** Put a draft or scheduled announcement in front of its audience now. */
+    public static function publish(Announcement $a, ?User $by = null): Announcement
+    {
+        if ($a->isPublished()) {
+            return $a;
+        }
+        $by ??= $a->author ?? User::where('is_super_admin', true)->orderBy('id')->first();
+        $a->forceFill(['published_at' => now(), 'publish_at' => null])->save();
+        ActivityLogger::log('comms.announcement_published', $a, "نشر الإعلان «{$a->title}»");
+        self::notify($a, self::recipients($a)->where('id', '!=', $a->created_by), $by);
+        // The author has read it, and does not have to confirm their own circular.
+        if ($a->created_by) {
+            AnnouncementRead::updateOrCreate(['announcement_id' => $a->id, 'user_id' => $a->created_by], ['read_at' => now(), 'acknowledged_at' => $a->requires_ack ? now() : null]);
+        }
+
+        return $a;
+    }
+
+    /** Scheduler: publish what is due. */
+    public static function publishDue(): int
+    {
+        $n = 0;
+        foreach (Announcement::whereNull('published_at')->whereNotNull('publish_at')->where('publish_at', '<=', now())->get() as $a) {
+            self::publish($a);
+            $n++;
+        }
+
+        return $n;
+    }
+
+    /** @param array<string, mixed> $data @return array{0: string, 1: ?\Illuminate\Support\Carbon} */
+    private static function timing(array &$data): array
+    {
+        $mode = in_array($data['mode'] ?? null, ['draft', 'schedule'], true) ? $data['mode'] : 'publish';
+        $at = null;
+        if ($mode === 'schedule') {
+            $at = ! empty($data['publish_at']) ? \Illuminate\Support\Carbon::parse($data['publish_at']) : null;
+            if (! $at || $at->isPast()) {
+                throw ValidationException::withMessages(['publish_at' => 'اختر تاريخاً ووقتاً قادمين للنشر.']);
+            }
+        }
+        unset($data['mode'], $data['publish_at']);
+
+        return [$mode, $at];
     }
 
     /** @param array<string, mixed> $data */
     public static function update(Announcement $a, array $data, User $user): Announcement
     {
+        // Not published yet: a plain save (and maybe a new timing); nobody is told until it goes out.
+        if (! $a->isPublished()) {
+            [$mode, $at] = self::timing($data);
+            $a->fill(self::clean($data));
+            $a->publish_at = $mode === 'schedule' ? $at : null;
+            $a->save();
+            if ($mode === 'publish') {
+                self::publish($a, $user);
+            }
+
+            return $a;
+        }
+        unset($data['mode'], $data['publish_at']);
         $before = self::recipients($a)->pluck('id');
         $a->fill(self::clean($data));
         $important = $a->isDirty(['title', 'body', 'requires_ack']);
@@ -200,7 +267,7 @@ class Announcements
         $read = AnnouncementRead::where('user_id', $user->id)->whereNotNull('read_at')->pluck('announcement_id')->flip();
 
         return self::visibleTo($user)->filter(fn (Announcement $a) => ! isset($read[$a->id]) && self::inAudience($user, $a)
-            && ($a->created_at->gt(now()->subDays(self::FRESH_DAYS)) || $a->isPinned() || $a->requires_ack))->count();
+            && (($a->published_at ?? $a->created_at)->gt(now()->subDays(self::FRESH_DAYS)) || $a->isPinned() || $a->requires_ack))->count();
     }
 
     /** Circulars the user still has to confirm. @return Collection<int, Announcement> */

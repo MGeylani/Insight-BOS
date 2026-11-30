@@ -120,6 +120,114 @@ class Deliverables
         return $del;
     }
 
+    /**
+     * The task reached «بانتظار العميل»: what the team last posted on it goes to the client.
+     * Files = those of the task's last comment (uploaded with it or pasted in it); when that comment carries none,
+     * the task's latest attachment. Each file becomes a new version of the task's open deliverable (the next
+     * round after «تعديلات مطلوبة»), or a new deliverable, and is sent to the portal.
+     *
+     * @return list<Deliverable> what was sent (empty when there was nothing to send)
+     */
+    public static function autoFromTask(Task $task, User $by): array
+    {
+        $project = $task->project_id ? Project::find($task->project_id) : null;
+        if (! $project || ! self::setting('auto_deliver')) {
+            return [];
+        }
+        $taskFiles = fn () => Attachment::where('attachable_type', 'task')->where('attachable_id', $task->id);
+        $last = \App\Models\Comment::where('commentable_type', 'task')->where('commentable_id', $task->id)->latest('id')->first();
+        $files = collect();
+        if ($last) {
+            $ids = \App\Support\RichText::images($last->body);
+            $files = $taskFiles()->where(fn ($q) => $q->where('comment_id', $last->id)->when($ids, fn ($w) => $w->orWhereIn('id', $ids)))->orderBy('id')->get();
+        }
+        if ($files->isEmpty()) {
+            $files = $taskFiles()->latest('id')->limit(1)->get();
+        }
+        if ($files->isEmpty()) {
+            // No file on the task itself: deliverables tied to the task with a version not sent yet go out instead.
+            $ready = self::sendReady($task, $by);
+            if ($ready) {
+                return $ready;
+            }
+            $by->notify(new TaskNotification(['kind' => 'portal.nothing_to_send', 'title' => "لا ملف يُرسل للعميل في {$task->code()}",
+                'body' => 'أرفق الملف في تعليق على المهمة ثم أعد نقلها إلى «بانتظار العميل».', 'url' => "/tasks/{$task->id}", 'task_id' => $task->id]));
+
+            return [];
+        }
+
+        $open = Deliverable::where('task_id', $task->id)->whereIn('status', ['draft', 'changes', 'sent'])->orderBy('id')->get()->values();
+        $sent = [];
+        foreach ($files->values() as $i => $file) {
+            // Already in front of the client (the status was toggled twice): nothing to do.
+            if (Attachment::where('attachable_type', 'deliverable')->where('source_id', $file->id)
+                ->whereIn('attachable_id', Deliverable::where('task_id', $task->id)->select('id'))->exists()) {
+                continue;
+            }
+            $del = $open->get($i) ?? Deliverable::create([
+                'project_id' => $project->id, 'client_id' => $project->client_id, 'task_id' => $task->id, 'created_by' => $by->id,
+                'title' => $files->count() > 1 ? mb_substr($task->title.' — '.pathinfo($file->name, PATHINFO_FILENAME), 0, 250) : $task->title,
+                'due_date' => $task->due_at?->toDateString(), 'revisions_allowed' => self::contractRounds($project),
+            ]);
+            $latest = self::latest($del);
+            $copy = Attachments::alias($file, $del, $by);
+            if ($latest) {
+                $copy->forceFill(['previous_id' => $latest->id, 'version' => $latest->version + 1])->save();
+            }
+            ActivityLogger::log('projects.deliverable_version', $project, "«{$del->title}»: نسخة ن{$copy->version} من المهمة {$task->code()}");
+            self::send($del, $by);
+            $sent[] = $del;
+        }
+
+        return $sent;
+    }
+
+    /** Send the task's deliverables that wait to go out (draft, or a new version after changes). @return list<Deliverable> */
+    public static function sendReady(Task $task, User $by, bool $withLink = false): array
+    {
+        $sent = [];
+        foreach (Deliverable::where('task_id', $task->id)->whereIn('status', ['draft', 'changes'])->get() as $d) {
+            $latest = self::latest($d);
+            if ($latest && ($d->status === 'draft' || (int) $d->sent_attachment_id !== $latest->id)) {
+                self::send($d, $by);
+                if ($withLink) {
+                    self::makeLink($d, $by);
+                }
+                $sent[] = $d;
+            }
+        }
+
+        return $sent;
+    }
+
+    /**
+     * The project manager reopens an approved deliverable for another round, while rounds remain.
+     * Kept in the decisions log; the client then waits for the new version.
+     */
+    public static function reopen(Deliverable $del, User $by, ?string $note = null): Deliverable
+    {
+        if ($del->status !== 'approved') {
+            throw ValidationException::withMessages(['status' => 'يُعاد فتح التسليم المعتمد فقط.']);
+        }
+        if ((int) $del->project?->manager_id !== $by->id && ! $by->is_super_admin) {
+            throw ValidationException::withMessages(['status' => 'إعادة فتح التسليم المعتمد لمدير المشروع.']);
+        }
+        if ($del->revisions_allowed !== null && $del->revision_count >= $del->revisions_allowed) {
+            throw ValidationException::withMessages(['status' => "استُنفدت جولات التعديل المتفق عليها ({$del->revisions_allowed}). أنشئ تسليماً جديداً أو ارفع حد الجولات."]);
+        }
+        DB::transaction(function () use ($del, $by, $note) {
+            DeliverableReview::create([
+                'deliverable_id' => $del->id, 'attachment_id' => $del->sent_attachment_id, 'decision' => 'reopened',
+                'note' => ($note = trim((string) $note)) !== '' ? mb_substr($note, 0, 4000) : null, 'user_id' => $by->id, 'via' => 'team',
+            ]);
+            $del->forceFill(['status' => 'changes', 'approved_at' => null, 'approved_by_name' => null, 'revision_count' => $del->revision_count + 1])->save();
+        });
+        ActivityLogger::log('projects.deliverable_reopened', $del->project, "{$by->name} أعاد فتح «{$del->title}» بعد اعتماده".($note ? ': '.mb_substr($note, 0, 120) : ''));
+        self::notifyTeam($del, 'portal.reopened', "أُعيد فتح «{$del->title}» لجولة تعديل", $note ?: null);
+
+        return $del;
+    }
+
     /** A temporary review link (for people without a portal account). Returns the URL; the token is stored hashed. */
     public static function makeLink(Deliverable $del, User $by, ?int $days = null): string
     {

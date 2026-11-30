@@ -168,7 +168,12 @@ class ClientPortalTest extends TestCase
         $d->refresh();
         $this->assertSame('approved', $d->status);
         $this->assertSame('سارة', $d->approved_by_name);
-        $invoice = Invoice::findOrFail($d->invoice_id);
+        // Approval alone drafts nothing: the account manager issues the invoice. The switch stays in the code for whoever wants it back.
+        $this->assertNull($d->invoice_id);
+        $this->assertSame(0, Invoice::count());
+        \App\Models\Setting::put('portal.invoice_on_approval', true);
+        $invoice = Deliverables::invoiceOnApproval($d);
+        \App\Models\Setting::put('portal.invoice_on_approval', false);
         $this->assertSame('draft', $invoice->status);
         $this->assertSame($invoice->id, $schedule->fresh()->invoice_id);
         $this->assertSame(3, $d->reviews()->count());

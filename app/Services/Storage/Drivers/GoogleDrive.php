@@ -110,9 +110,9 @@ class GoogleDrive extends OAuthDriver
     }
 
     /** File content (streamed), for showing pasted images inside BOS. */
-    public function read(string $externalId): \Illuminate\Http\Client\Response
+    public function read(string $externalId, ?string $range = null): \Illuminate\Http\Client\Response
     {
-        $r = $this->call(fn () => $this->api()->accept('*/*')->withOptions(['stream' => true])
+        $r = $this->call(fn () => $this->api()->accept('*/*')->withOptions(['stream' => true])->withHeaders($range ? ['Range' => $range] : [])
             ->get(self::API.'/files/'.rawurlencode($externalId).'?alt=media&supportsAllDrives=true'));
 
         return $this->check($r, 'فشل قراءة الملف من Google Drive');

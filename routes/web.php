@@ -291,6 +291,7 @@ Route::middleware('auth')->group(function () {
             Route::delete('{project}/deliverables/{deliverable}', [DeliverableController::class, 'destroy'])->name('projects.deliverables.destroy');
             Route::post('{project}/deliverables/{deliverable}/files', [DeliverableController::class, 'upload'])->middleware('throttle:60,1')->name('projects.deliverables.upload');
             Route::post('{project}/deliverables/{deliverable}/send', [DeliverableController::class, 'send'])->name('projects.deliverables.send');
+            Route::post('{project}/deliverables/{deliverable}/reopen', [DeliverableController::class, 'reopen'])->name('projects.deliverables.reopen');
             Route::post('{project}/deliverables/{deliverable}/link', [DeliverableController::class, 'link'])->name('projects.deliverables.link');
             Route::delete('{project}/deliverables/{deliverable}/link', [DeliverableController::class, 'revokeLink'])->name('projects.deliverables.link.revoke');
         });
@@ -633,6 +634,7 @@ Route::middleware('auth')->group(function () {
         Route::get('{announcement}', [AnnouncementController::class, 'show'])->name('show');
         Route::put('{announcement}', [AnnouncementController::class, 'update'])->name('update');
         Route::delete('{announcement}', [AnnouncementController::class, 'destroy'])->name('destroy');
+        Route::post('{announcement}/publish', [AnnouncementController::class, 'publish'])->name('publish');
         Route::post('{announcement}/acknowledge', [AnnouncementController::class, 'acknowledge'])->name('acknowledge');
         Route::post('{announcement}/remind', [AnnouncementController::class, 'remind'])->name('remind');
     });

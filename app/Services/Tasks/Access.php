@@ -112,6 +112,9 @@ class Access
         if (! isset(AccessGrant::LEVELS[$level])) {
             throw ValidationException::withMessages(['level' => 'مستوى غير معروف.']);
         }
+        if ($to->isPortal()) {
+            throw ValidationException::withMessages(['user_id' => 'حسابات بوابة العميل لا تُشارَك معها القوائم؛ العميل يتابع من البوابة.']);
+        }
         $target = self::target($type, $id);
         $g = AccessGrant::updateOrCreate(['user_id' => $to->id, 'scope_type' => $type, 'scope_id' => $id], ['level' => $level, 'granted_by' => $by->id]);
         ActivityLogger::log('tasks.shared', $target, "مشاركة مع {$to->name}: ".AccessGrant::LEVELS[$level]);
@@ -138,6 +141,10 @@ class Access
         $user = User::withTrashed()->where('email', $email)->first();
         if ($user && ! $user->is_guest) {
             throw ValidationException::withMessages(['email' => 'هذا البريد لعضو في الفريق؛ شاركه من قائمة الأشخاص.']);
+        }
+        // Task lists are shared with outside contractors only; clients follow their work in the portal.
+        if ($user?->isPortal() || \App\Models\Contact::whereRaw('lower(email) = ?', [$email])->exists()) {
+            throw ValidationException::withMessages(['email' => 'هذا بريد جهة اتصال عميل. المشاركة للمتعاقدين فقط؛ العميل يتابع من بوابة العميل.']);
         }
         if ($user?->trashed()) {
             $user->restore();
@@ -167,7 +174,8 @@ class Access
             'grants' => AccessGrant::with('user:id,name,email,is_guest,is_active')->where('scope_type', $type)->where('scope_id', $id)->orderBy('id')->get()
                 ->map(fn (AccessGrant $g) => ['id' => $g->id, 'level' => $g->level, 'user' => $g->user?->only('id', 'name', 'email', 'is_guest', 'is_active')])->values(),
             'levels' => AccessGrant::LEVELS,
-            'users' => User::where('is_active', true)->orderBy('is_guest')->orderBy('name')->get(['id', 'name', 'email', 'is_guest']),
+            // Portal accounts are never offered: clients use the portal, not shared lists.
+            'users' => User::where('is_active', true)->whereNull('client_id')->orderBy('is_guest')->orderBy('name')->get(['id', 'name', 'email', 'is_guest']),
         ];
     }
 }

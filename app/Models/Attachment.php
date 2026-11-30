@@ -15,7 +15,7 @@ class Attachment extends Model
     /** Failed uploads are retried automatically up to this many attempts; after that, by hand. */
     public const MAX_AUTO_ATTEMPTS = 5;
 
-    protected $fillable = ['attachable_type', 'attachable_id', 'storage_connection_id', 'provider', 'name', 'size', 'mime', 'temp_path', 'uploaded_by', 'previous_id', 'version'];
+    protected $fillable = ['attachable_type', 'attachable_id', 'storage_connection_id', 'provider', 'name', 'size', 'mime', 'temp_path', 'uploaded_by', 'previous_id', 'version', 'comment_id', 'source_id'];
 
     protected $hidden = ['temp_path'];
 

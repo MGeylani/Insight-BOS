@@ -121,3 +121,10 @@ Artisan::command('tasks:timesheet-reminder', function () {
 })->purpose('Remind people to submit the week timesheet');
 
 \Illuminate\Support\Facades\Schedule::command('tasks:timesheet-reminder')->dailyAt('16:00')->withoutOverlapping();
+
+// Announcements scheduled for a date and time go out (and notify their audience) when due.
+Artisan::command('comms:publish', function () {
+    $this->info('Published '.\App\Services\Comms\Announcements::publishDue().' announcement(s).');
+})->purpose('Publish scheduled announcements');
+
+\Illuminate\Support\Facades\Schedule::command('comms:publish')->everyFiveMinutes()->withoutOverlapping();

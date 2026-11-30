@@ -21,6 +21,7 @@ const people = computed(() => {
 });
 const ack = () => router.post(`/announcements/${a.value.id}/acknowledge`, {}, { preserveScroll: true });
 const remind = () => router.post(`/announcements/${a.value.id}/remind`, {}, { preserveScroll: true });
+const publishNow = () => { if (confirm('نشر الإعلان الآن وإبلاغ المعنيين؟')) router.post(`/announcements/${a.value.id}/publish`, {}, { preserveScroll: true }); };
 const remove = () => { if (confirm('حذف الإعلان؟')) router.delete(`/announcements/${a.value.id}`); };
 const tones = { news: 'navy', circular: 'plum', policy: 'amber', event: 'sky' };
 </script>
@@ -37,6 +38,10 @@ const tones = { news: 'navy', circular: 'plum', policy: 'amber', event: 'sky' };
                         <Btn size="sm" variant="secondary" @click="editing = true"><Pencil class="size-3.5" /> تعديل</Btn>
                         <Btn size="sm" variant="ghost" @click="remove"><Trash2 class="size-3.5 text-red-600" /></Btn>
                     </span>
+                </div>
+                <div v-if="a.state !== 'published'" class="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <span>{{ a.state === 'scheduled' ? `مجدول للنشر ${formatDateTime(a.publish_at)}` : 'مسودة' }} — لا يراه أحد غيرك وغير من يدير الإعلانات، ولا إشعارات قبل النشر.</span>
+                    <Btn v-if="canManage" size="sm" class="ms-auto" @click="publishNow">نشر الآن</Btn>
                 </div>
                 <h1 class="mt-3 text-2xl font-bold text-navy">{{ a.title }}</h1>
                 <p class="mt-1 text-sm text-slate-500">{{ a.author }} · {{ formatDateTime(a.created_at) }} · إلى: {{ a.audience }}<template v-if="a.edited_at"> · عُدّل {{ formatDateTime(a.edited_at) }}</template></p>

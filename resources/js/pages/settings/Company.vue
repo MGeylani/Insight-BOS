@@ -77,7 +77,7 @@ const fields = [
         <h2 class="mb-3 mt-8 text-lg font-semibold text-navy">بوابة العميل</h2>
         <form class="card grid gap-5 p-6 md:grid-cols-3" @submit.prevent="pForm.put('/settings/portal', { preserveScroll: true })">
             <div><Toggle v-model="pForm.show_finance" label="إظهار الفواتير والرصيد وكشف الحساب" /></div>
-            <div><Toggle v-model="pForm.invoice_on_approval" label="اعتماد تسليم مرتبط بدفعة ← مسودة فاتورة" /></div>
+            <div><Toggle v-model="pForm.auto_deliver" label="نقل مهمة مشروع إلى «بانتظار العميل» يرسل ملفات آخر تعليق فيها للبوابة" /></div>
             <Field label="صلاحية رابط المراجعة (يوم)" id="p-days" :error="pForm.errors.link_days">
                 <input id="p-days" v-model="pForm.link_days" type="number" min="1" max="90" dir="ltr" class="field-input text-start" />
             </Field>

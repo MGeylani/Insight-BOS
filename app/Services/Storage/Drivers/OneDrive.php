@@ -128,9 +128,9 @@ class OneDrive extends OAuthDriver
     }
 
     /** File content (streamed), for showing pasted images inside BOS. */
-    public function read(string $externalId): \Illuminate\Http\Client\Response
+    public function read(string $externalId, ?string $range = null): \Illuminate\Http\Client\Response
     {
-        $r = $this->call(fn () => $this->api()->accept('*/*')->withOptions(['stream' => true])
+        $r = $this->call(fn () => $this->api()->accept('*/*')->withOptions(['stream' => true])->withHeaders($range ? ['Range' => $range] : [])
             ->get(self::GRAPH.'/me/drive/items/'.rawurlencode($externalId).'/content'));
 
         return $this->check($r, 'فشل قراءة الملف من OneDrive');

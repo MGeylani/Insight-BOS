@@ -16,13 +16,15 @@ class CommentController extends Controller
     {
         $this->authorizeRecord($task, 'tasks.view');
         $data = $request->validate([
-            'body' => ['required'],
+            'body' => ['nullable', 'required_without:attachment_ids'],
+            'attachment_ids' => ['nullable', 'array', 'max:20'],
+            'attachment_ids.*' => ['integer'],
             'parent_id' => ['nullable', 'integer'],
             'assigned_to' => ['nullable', 'integer'],
             'for_guests' => ['nullable', 'boolean'], // visible to guests who can see the task
         ]);
-        Comments::add($task, $request->user(), $data['body'], $data['parent_id'] ?? null, $data['assigned_to'] ?? null,
-            $request->has('for_guests') ? ! $request->boolean('for_guests') : null);
+        Comments::add($task, $request->user(), $data['body'] ?? null, $data['parent_id'] ?? null, $data['assigned_to'] ?? null,
+            $request->has('for_guests') ? ! $request->boolean('for_guests') : null, $data['attachment_ids'] ?? []);
 
         return back();
     }

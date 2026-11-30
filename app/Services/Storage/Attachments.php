@@ -142,15 +142,27 @@ class Attachments
             'Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename*=UTF-8\'\''.rawurlencode($a->name),
             'Cache-Control' => 'private, max-age=3600',
             'X-Content-Type-Options' => 'nosniff',
+            'Accept-Ranges' => 'bytes',
         ];
         if ($a->temp_path && Storage::disk('local')->exists($a->temp_path)) {
+            // BinaryFileResponse answers Range requests itself.
             return response()->file(Storage::disk('local')->path($a->temp_path), $headers);
         }
         abort_unless($a->isUploaded() && $a->storageConnection, 404);
+        // Seeking inside a video: the browser asks for a byte range, which is passed on to the provider.
+        $range = self::range(request()->header('Range'), (int) $a->size);
         try {
-            $remote = Providers::driver($a->storageConnection)->read($a->external_id);
+            $remote = Providers::driver($a->storageConnection)->read($a->external_id, $range ? "bytes={$range[0]}-{$range[1]}" : null);
         } catch (StorageException $e) {
-            abort(502, $e->getMessage());
+            abort($e->status === 416 ? 416 : 502, $e->getMessage());
+        }
+        $status = 200;
+        if ($range && $remote->status() === 206) {
+            $status = 206;
+            $headers['Content-Range'] = $remote->header('Content-Range') ?: "bytes {$range[0]}-{$range[1]}/{$a->size}";
+            $headers['Content-Length'] = (string) ($range[1] - $range[0] + 1);
+        } elseif ($a->size > 0) {
+            $headers['Content-Length'] = (string) $a->size;
         }
         $body = $remote->toPsrResponse()->getBody();
 
@@ -159,7 +171,31 @@ class Attachments
                 echo $body->read(1024 * 256);
                 flush();
             }
-        }, 200, $headers);
+        }, $status, $headers);
+    }
+
+    /**
+     * One byte range out of a Range header ("bytes=0-", "bytes=500-999", "bytes=-500").
+     *
+     * @return array{0: int, 1: int}|null null = the whole file
+     */
+    public static function range(?string $header, int $size): ?array
+    {
+        if (! $header || $size <= 0 || ! preg_match('/^bytes=(\d*)-(\d*)$/', trim($header), $m) || ($m[1] === '' && $m[2] === '')) {
+            return null;
+        }
+        if ($m[1] === '') {
+            $start = max(0, $size - (int) $m[2]);
+            $end = $size - 1;
+        } else {
+            $start = (int) $m[1];
+            $end = $m[2] === '' ? $size - 1 : min((int) $m[2], $size - 1);
+        }
+        if ($start > $end || $start >= $size) {
+            abort(416, 'Range Not Satisfiable', ['Content-Range' => "bytes */$size"]);
+        }
+
+        return [$start, $end];
     }
 
     public static function store(Model $owner, UploadedFile $file, User $user): Attachment
@@ -241,10 +277,41 @@ class Attachments
         return true;
     }
 
+    /**
+     * A second record of a stored file under another owner (no second upload): used to send a task's file to the
+     * client as a deliverable version. A file still waiting for its upload gets its own temporary copy.
+     */
+    public static function alias(Attachment $src, Model $owner, User $by): Attachment
+    {
+        if (! $src->isUploaded()) {
+            self::attempt($src);
+            $src->refresh();
+        }
+        $a = new Attachment([
+            'attachable_type' => $owner->getMorphClass(), 'attachable_id' => $owner->getKey(),
+            'storage_connection_id' => $src->storage_connection_id, 'provider' => $src->provider, 'name' => $src->name,
+            'size' => $src->size, 'mime' => $src->mime, 'uploaded_by' => $by->id, 'source_id' => $src->id,
+        ]);
+        if ($src->isUploaded()) {
+            $a->forceFill(['status' => 'uploaded', 'external_id' => $src->external_id, 'url' => $src->url, 'uploaded_at' => $src->uploaded_at])->save();
+        } else {
+            $temp = null;
+            if ($src->temp_path && Storage::disk('local')->exists($src->temp_path)) {
+                $temp = self::TEMP_DIR.'/'.Str::uuid();
+                Storage::disk('local')->copy($src->temp_path, $temp);
+            }
+            $a->forceFill(['status' => $src->status ?: 'pending', 'temp_path' => $temp, 'error' => $src->error])->save();
+        }
+
+        return $a;
+    }
+
     /** Remove the attachment: from the provider when it was uploaded there, and from BOS. */
     public static function delete(Attachment $a): void
     {
-        if ($a->isUploaded() && $a->external_id) {
+        // The stored file may be shared with another record (a task file sent as a deliverable): keep it while one remains.
+        $shared = $a->external_id && Attachment::whereKeyNot($a->id)->where('storage_connection_id', $a->storage_connection_id)->where('external_id', $a->external_id)->exists();
+        if ($a->isUploaded() && $a->external_id && ! $shared) {
             $c = $a->storageConnection;
             if ($c && ! empty($c->credentials) && $c->status === 'connected') {
                 try {

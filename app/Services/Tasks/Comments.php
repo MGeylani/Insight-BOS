@@ -17,9 +17,15 @@ class Comments
      * @param  bool|null  $internal  hidden from guests; null = the default: internal when guests can see the
      *                               task (team talk stays inside unless the writer says otherwise), replies follow their thread.
      */
-    public static function add(Task $task, User $user, mixed $body, ?int $parentId = null, ?int $assignTo = null, ?bool $internal = null): Comment
+    public static function add(Task $task, User $user, mixed $body, ?int $parentId = null, ?int $assignTo = null, ?bool $internal = null, array $attachmentIds = []): Comment
     {
         $doc = RichText::normalize($body);
+        // Files the writer just uploaded to the task travel with the comment.
+        $files = $attachmentIds ? \App\Models\Attachment::where('attachable_type', 'task')->where('attachable_id', $task->id)
+            ->where('uploaded_by', $user->id)->whereNull('comment_id')->whereIn('id', $attachmentIds)->pluck('id')->all() : [];
+        if (! $doc && $files) {
+            $doc = RichText::normalize(['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => count($files) > 1 ? 'مرفقات' : 'مرفق']]]]]);
+        }
         if (! $doc) {
             throw ValidationException::withMessages(['body' => 'اكتب التعليق أولاً.']);
         }
@@ -42,12 +48,15 @@ class Comments
             default => Access::hasGuests($task),
         };
 
-        return DB::transaction(function () use ($task, $user, $doc, $parent, $assignTo, $internal) {
+        return DB::transaction(function () use ($task, $user, $doc, $parent, $assignTo, $internal, $files) {
             $c = Comment::create([
                 'commentable_type' => 'task', 'commentable_id' => $task->id, 'parent_id' => $parent?->id,
                 'user_id' => $user->id, 'body' => $doc, 'body_text' => RichText::toPlain($doc), 'assigned_to' => $assignTo,
                 'is_internal' => $internal,
             ]);
+            if ($files) {
+                \App\Models\Attachment::whereIn('id', $files)->update(['comment_id' => $c->id]);
+            }
             // Commenting means following.
             $task->watchers()->syncWithoutDetaching([$user->id]);
             ActivityLogger::log('tasks.commented', $task, ($assignTo ? 'تعليق مُسند: ' : 'تعليق: ').RichText::excerpt($doc, 80), ['comment_id' => $c->id]);
@@ -110,7 +119,10 @@ class Comments
         $canEditTask = $task->isVisibleTo($user, 'tasks.edit');
         $all = Comment::with(['user:id,name', 'assignee:id,name', 'resolver:id,name'])
             ->where('commentable_type', 'task')->where('commentable_id', $task->id)->when($user->is_guest, fn ($q) => $q->where('is_internal', false))->oldest('id')->get();
+        $files = \App\Models\Attachment::where('attachable_type', 'task')->where('attachable_id', $task->id)->whereNotNull('comment_id')->orderBy('id')
+            ->get(['id', 'name', 'size', 'mime', 'comment_id'])->groupBy('comment_id');
         $row = fn (Comment $c) => [
+            'files' => ($files[$c->id] ?? collect())->map(fn ($a) => $a->only('id', 'name', 'size', 'mime'))->values()->all(),
             'id' => $c->id, 'parent_id' => $c->parent_id, 'body' => $c->body, 'is_internal' => $c->is_internal,
             'user' => $c->user?->only('id', 'name'),
             'created_at' => $c->created_at?->toIso8601String(), 'edited_at' => $c->edited_at?->toIso8601String(),

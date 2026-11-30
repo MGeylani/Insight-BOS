@@ -62,7 +62,7 @@ function decide(decision) {
             <p class="mb-2 text-xs font-semibold text-slate-500">السجل</p>
             <ul class="space-y-2 text-sm">
                 <li v-for="r in d.decisions" :key="r.id">
-                    <p class="text-xs text-slate-500"><span class="font-medium" :class="r.decision === 'approved' ? 'text-emerald-700' : 'text-amber-700'">{{ r.decision === 'approved' ? 'اعتماد' : 'طلب تعديل' }}</span> · {{ r.author }} · {{ formatDateTime(r.created_at) }}</p>
+                    <p class="text-xs text-slate-500"><span class="font-medium" :class="r.decision === 'approved' ? 'text-emerald-700' : 'text-amber-700'">{{ { approved: 'اعتماد', changes: 'طلب تعديل', reopened: 'إعادة فتح بعد الاعتماد' }[r.decision] ?? r.decision }}</span> · {{ r.author }} · {{ formatDateTime(r.created_at) }}</p>
                     <p v-if="r.note" class="whitespace-pre-line text-slate-700">{{ r.note }}</p>
                 </li>
             </ul>

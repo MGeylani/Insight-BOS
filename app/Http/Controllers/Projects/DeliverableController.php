@@ -66,6 +66,16 @@ class DeliverableController extends Controller
         return back()->with('success', 'أُرسل التسليم للعميل، ويظهر في بوابته.')->with('link', $link);
     }
 
+    /** An approved deliverable goes back for another round (project manager, while rounds remain). */
+    public function reopen(Request $request, Project $project, Deliverable $deliverable): RedirectResponse
+    {
+        abort_unless((int) $deliverable->project_id === $project->id, 404);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:4000']]);
+        Deliverables::reopen($deliverable, $request->user(), $data['note'] ?? null);
+
+        return back()->with('success', 'أُعيد فتح التسليم. ارفع النسخة الجديدة ثم أرسلها للعميل.');
+    }
+
     public function link(Request $request, Project $project, Deliverable $deliverable): RedirectResponse
     {
         $this->child($project, $deliverable, 'projects.edit');
@@ -110,7 +120,9 @@ class DeliverableController extends Controller
                 'version' => $r->attachment_id ? Attachment::withTrashed()->whereKey($r->attachment_id)->value('version') : null,
             ]),
             'portalUsers' => User::where('client_id', $project->client_id)->where('is_guest', true)->where('is_active', true)->count(),
-            'can' => ['edit' => $project->isVisibleTo($user, 'projects.edit') && $user->hasPermission('projects.edit'), 'invoice' => $user->hasPermission('finance.create')],
+            'can' => ['edit' => $project->isVisibleTo($user, 'projects.edit') && $user->hasPermission('projects.edit'), 'invoice' => $user->hasPermission('finance.create'),
+                'reopen' => ((int) $project->manager_id === $user->id || $user->is_super_admin)
+                    && ($deliverable->revisions_allowed === null || $deliverable->revision_count < $deliverable->revisions_allowed)],
             'statuses' => config('portal.deliverable_statuses'),
             ...$this->options($project),
         ]);

@@ -18,8 +18,11 @@ return [
     'default_revision_rounds' => 3,
     // Days a review link stays valid.
     'link_days' => 14,
-    // Approving a deliverable tied to a contract payment makes a draft invoice for that payment.
-    'invoice_on_approval' => true,
+    // Approval does not draft invoices: the account manager issues the invoice, and issued ones show in the portal as due.
+    'invoice_on_approval' => false,
+    // Moving a project task to this status sends its latest files to the client as a deliverable.
+    'auto_deliver' => true,
+    'auto_deliver_status' => 'بانتظار العميل',
     // Show invoices, balance and the statement in the portal.
     'show_finance' => true,
 ];
