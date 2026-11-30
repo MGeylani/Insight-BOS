@@ -36,6 +36,10 @@ return [
             'label' => 'الموارد البشرية',
             'actions' => ['view' => 'عرض', 'create' => 'إنشاء', 'edit' => 'تعديل', 'approve_leave' => 'اعتماد الإجازات', 'view_salaries' => 'عرض الرواتب والتكلفة'],
         ],
+        'payroll' => [
+            'label' => 'الرواتب',
+            'actions' => ['view' => 'عرض الكشوف', 'prepare' => 'إعداد الكشف', 'approve' => 'اعتماد الكشف', 'pay' => 'صرف الرواتب'],
+        ],
         'assets' => [
             'label' => 'الأصول',
             'actions' => ['view' => 'عرض', 'create' => 'إنشاء', 'edit' => 'تعديل', 'assign' => 'تسليم واستلام العهد', 'delete' => 'أرشفة'],

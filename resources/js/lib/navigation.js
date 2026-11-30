@@ -45,7 +45,7 @@ export const navigation = [
     {
         label: 'الفريق',
         items: [
-            { label: 'الموارد البشرية', href: '/hr', match: '/hr', icon: UserRound, perm: ['hr.view', 'hr.approve_leave'] },
+            { label: 'الموارد البشرية', href: '/hr', match: '/hr', icon: UserRound, perm: ['hr.view', 'hr.approve_leave', 'payroll.view'] },
             { label: 'حضوري وإجازاتي', href: '/self/attendance', match: '/self', icon: CalendarCheck, staff: true },
             { label: 'الأصول', href: '/assets', match: '/assets', icon: Package, perm: 'assets.view' },
         ],

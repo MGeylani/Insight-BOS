@@ -1,0 +1,650 @@
+<?php
+
+namespace App\Services\Hr;
+
+use App\Models\Account;
+use App\Models\Advance;
+use App\Models\AdvanceReturn;
+use App\Models\Employee;
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
+use App\Models\LeaveRequest;
+use App\Models\Payment;
+use App\Models\PayrollAdjustment;
+use App\Models\PayrollItem;
+use App\Models\PayrollLine;
+use App\Models\PayrollRun;
+use App\Models\Setting;
+use App\Models\User;
+use App\Notifications\TaskNotification;
+use App\Services\ActivityLogger;
+use App\Services\Finance\Expenses;
+use App\Services\NumberSequencer;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Monthly payroll in USD (one currency for everyone), paid at the start of the next month.
+ *
+ *   net = base + allowances + bonuses + sales commission − deductions − advance instalments
+ *
+ * Who: people with an HR record on a monthly salary (base > 0), employed during the month; contractors
+ * (employment_type freelancer) are paid through vendor bills and never appear here. A person hired or leaving
+ * mid-month gets base and allowances pro rata to their working days in the month.
+ *
+ * Automatic deductions (each a switch in the settings), at the day rate = (base + allowances) ÷ working days:
+ *   absence      — a past working day with no attendance and no approved leave (Attendance::days)
+ *   unpaid_leave — working days covered by approved leave of an unpaid type (day units)
+ *   lateness     — late minutes at day rate ÷ scheduled minutes; with the HR policy «deduct lateness from the
+ *                  permission balance» on, the minutes the monthly permission balance still covers are excused.
+ *
+ * Bonuses and one-off deductions are PayrollAdjustments (person, month, amount, reason). Commission is proposed as
+ * the person's rate (employee file) × what clients actually paid in the month for contracts / clients they own.
+ * Salary advances are recovered at once or in instalments from their repay month; paying the run records the
+ * deduction on the advance (an AdvanceReturn with no account).
+ *
+ * Any item can be changed by hand while the run is a draft (it is then kept by recalculations: `edited`).
+ * draft → review (submit) → approved → paid (one approved expense per paying account, category «رواتب وأجور»).
+ */
+class Payroll
+{
+    public const STATUSES = ['draft', 'review', 'approved', 'paid'];
+
+    // ── Settings ──────────────────────────────────────────────────────
+
+    /** @return array<string, mixed> */
+    public static function settings(): array
+    {
+        return array_merge(config('payroll.defaults'), (array) Setting::get('payroll.settings', []));
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function saveSettings(array $data, User $by): void
+    {
+        $clean = [];
+        foreach (config('payroll.defaults') as $k => $default) {
+            if (! array_key_exists($k, $data)) {
+                continue;
+            }
+            $clean[$k] = is_bool($default) ? (bool) $data[$k] : ($data[$k] ? (int) $data[$k] : null);
+        }
+        $all = array_merge(self::settings(), $clean);
+        Setting::put('payroll.settings', $all);
+        ActivityLogger::log('payroll.settings', null, 'تعديل إعدادات الرواتب', $clean);
+    }
+
+    /** The expense category salaries are booked under: the chosen one, or «رواتب وأجور» (created when missing). */
+    public static function expenseCategory(): ExpenseCategory
+    {
+        $id = self::settings()['expense_category_id'];
+
+        return ($id ? ExpenseCategory::find($id) : null)
+            ?? ExpenseCategory::firstOrCreate(['name' => 'رواتب وأجور'], ['kind' => 'overhead']);
+    }
+
+    public static function period(CarbonInterface|string $month): Carbon
+    {
+        return Carbon::parse(strlen((string) $month) === 7 ? "$month-01" : $month)->startOfMonth();
+    }
+
+    // ── Who is paid ───────────────────────────────────────────────────
+
+    /** HR records paid through payroll in the month. @return Collection<int, Employee> */
+    public static function eligible(Carbon $period): Collection
+    {
+        $from = $period->copy()->startOfMonth();
+        $to = $period->copy()->endOfMonth();
+
+        return Employee::with('user')
+            ->whereHas('user', fn ($q) => $q->where('is_guest', false))
+            ->where(fn ($q) => $q->whereNull('employment_type')->orWhere('employment_type', '!=', 'freelancer'))
+            ->where(fn ($q) => $q->whereNull('pay_type')->orWhere('pay_type', 'monthly'))
+            ->where('base_salary', '>', 0)
+            ->where(fn ($q) => $q->whereNull('hire_date')->orWhereDate('hire_date', '<=', $to))
+            ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $from))
+            ->where(fn ($q) => $q->where('status', '!=', 'left')->orWhereNotNull('end_date'))
+            ->get()
+            ->sortBy(fn (Employee $e) => $e->user?->name)->values();
+    }
+
+    /** Staff left out of the month, and why (for the run page). @return list<array<string, mixed>> */
+    public static function skipped(Carbon $period): array
+    {
+        $in = self::eligible($period)->pluck('id');
+
+        return Employee::with('user:id,name,is_guest,is_active')->whereNotIn('id', $in)->where('status', '!=', 'left')
+            ->whereHas('user', fn ($q) => $q->where('is_guest', false))->get()
+            ->map(fn (Employee $e) => ['user' => $e->user?->only('id', 'name'), 'employee_id' => $e->id, 'reason' => match (true) {
+                $e->employment_type === 'freelancer' => 'متعاقد: يُدفع له بفواتير المورد',
+                $e->pay_type && $e->pay_type !== 'monthly' => 'الأجر ليس راتباً شهرياً',
+                ! ($e->base_salary > 0) => 'لا راتب أساسي في ملفه',
+                default => 'لم يكن على رأس العمل في هذا الشهر',
+            }])->sortBy('user.name')->values()->all();
+    }
+
+    // ── Runs ──────────────────────────────────────────────────────────
+
+    public static function create(CarbonInterface|string $month, User $by): PayrollRun
+    {
+        $period = self::period($month);
+        if ($period->gt(today()->startOfMonth())) {
+            throw ValidationException::withMessages(['period' => 'لا يُعدّ كشف لشهر لم يبدأ بعد.']);
+        }
+        if (PayrollRun::whereDate('period', $period)->exists()) {
+            throw ValidationException::withMessages(['period' => 'يوجد كشف لهذا الشهر.']);
+        }
+
+        return DB::transaction(function () use ($period, $by) {
+            $run = PayrollRun::create([
+                'period' => $period->toDateString(), 'pay_date' => $period->copy()->addMonthNoOverflow()->toDateString(),
+                'status' => 'draft', 'created_by' => $by->id,
+            ]);
+            self::build($run);
+            ActivityLogger::log('payroll.created', $run, "إعداد كشف {$run->label()}");
+
+            return $run;
+        });
+    }
+
+    /** (Re)calculate a draft: everyone eligible gets a line; hand-edited items are kept. */
+    public static function build(PayrollRun $run): void
+    {
+        self::assertStatus($run, ['draft']);
+        $period = $run->period->copy()->startOfMonth();
+        $people = self::eligible($period);
+        $ctx = self::context($period, $people);
+
+        DB::transaction(function () use ($run, $people, $ctx) {
+            $run->lines()->whereNotIn('user_id', $people->pluck('user_id'))->get()->each->delete();
+            foreach ($people as $e) {
+                $line = PayrollLine::firstOrNew(['payroll_run_id' => $run->id, 'user_id' => $e->user_id]);
+                self::computeLine($line, $e, $ctx);
+            }
+        });
+    }
+
+    /** Recalculate one person's line in a draft (after a bonus is added, say). */
+    public static function rebuildLine(PayrollLine $line): void
+    {
+        $run = $line->run;
+        self::assertStatus($run, ['draft']);
+        $e = Employee::with('user')->where('user_id', $line->user_id)->first();
+        if (! $e || ! self::eligible($run->period)->contains('id', $e->id)) {
+            $line->delete();
+
+            return;
+        }
+        self::computeLine($line, $e, self::context($run->period->copy()->startOfMonth(), collect([$e])));
+    }
+
+    /** What a run's lines need, computed once for everyone. @param Collection<int, Employee> $people @return array<string, mixed> */
+    private static function context(Carbon $period, Collection $people): array
+    {
+        $users = $people->map->user->filter()->values();
+        $to = $period->copy()->endOfMonth();
+
+        return [
+            'period' => $period,
+            'settings' => self::settings(),
+            'days' => $users->isEmpty() ? [] : Attendance::days($users, $period, $to),
+            'collected' => self::collected($period, $to),
+            'unpaid' => LeaveRequest::with('type:id,is_paid,unit')->whereIn('user_id', $users->pluck('id'))->where('status', 'approved')
+                ->whereHas('type', fn ($q) => $q->where('is_paid', false)->where(fn ($q) => $q->whereNull('unit')->orWhere('unit', 'day')))
+                ->whereDate('starts_on', '<=', $to)->whereDate('ends_on', '>=', $period)->get()->groupBy('user_id'),
+            'adjustments' => PayrollAdjustment::whereIn('user_id', $users->pluck('id'))->whereDate('period', $period)->orderBy('id')->get()->groupBy('user_id'),
+            'advances' => Advance::posted()->where('kind', 'salary_advance')->whereIn('user_id', $users->pluck('id'))->orderBy('date')->orderBy('id')->get()->groupBy('user_id'),
+        ];
+    }
+
+    /** @param array<string, mixed> $ctx */
+    private static function computeLine(PayrollLine $line, Employee $e, array $ctx): void
+    {
+        /** @var Carbon $period */
+        $period = $ctx['period'];
+        $s = $ctx['settings'];
+        $user = $e->user;
+        $from = $period->copy();
+        $to = $period->copy()->endOfMonth();
+
+        $currency = $e->pay_currency ?: config('payroll.currency');
+        $fx = $currency === config('payroll.currency') ? 1.0 : Expenses::rate($currency, $to->copy()->min(today()));
+        $baseUsd = round((float) $e->base_salary / $fx, 2);
+        $allowUsd = round((float) $e->allowances / $fx, 2);
+
+        $workDates = [];
+        for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
+            if (Schedule::isWorkDay($user, $d)) {
+                $workDates[] = $d->toDateString();
+            }
+        }
+        $employed = array_values(array_filter($workDates, fn ($d) => (! $e->hire_date || $d >= $e->hire_date->toDateString()) && (! $e->end_date || $d <= $e->end_date->toDateString())));
+        $work = count($workDates);
+        $factor = $work ? count($employed) / $work : 0;
+        $dayRate = $work ? ($baseUsd + $allowUsd) / $work : 0;
+        $dayMinutes = max(1, Schedule::forDate($period)->dayMinutes());
+
+        $new = ! $line->exists;
+        $line->fill([
+            'employee_id' => $e->id, 'department_id' => $e->department_id, 'job_title' => $e->job_title,
+            'base_salary' => $e->base_salary, 'allowances' => $e->allowances ?? 0, 'pay_currency' => $currency, 'fx_rate' => $fx,
+            'work_days' => $work, 'employed_days' => count($employed), 'day_rate' => round($dayRate, 4), 'day_minutes' => $dayMinutes,
+            'payout' => $e->payout(),
+        ]);
+        if ($new) {
+            $method = in_array($e->pay_method, array_keys(config('payroll.payment_methods')), true) ? $e->pay_method : 'transfer';
+            $line->payment_method = $method;
+            $line->account_id = $s[$method.'_account_id'] ?? null;
+        }
+        $line->save();
+
+        // What the system proposes, keyed like PayrollItem::key().
+        $want = [];
+        $put = function (string $kind, float $amount, array $extra = []) use (&$want) {
+            [$label, $direction] = config("payroll.kinds.$kind");
+            $item = ['kind' => $kind, 'direction' => $direction, 'label' => $extra['label'] ?? $label, 'amount' => round(max(0, $amount), 2)] + $extra;
+            $want[$kind.':'.($extra['advance_id'] ?? $extra['adjustment_id'] ?? '')] = $item;
+        };
+        $prorated = count($employed) < $work ? ['meta' => ['work_days' => $work, 'employed_days' => count($employed)]] : [];
+        $put('base', $baseUsd * $factor, ['quantity' => count($employed), 'meta' => ['salary' => (float) $e->base_salary, 'currency' => $currency, 'fx' => $fx, 'work_days' => $work]]);
+        if ($allowUsd > 0) {
+            $put('allowances', $allowUsd * $factor, $prorated);
+        }
+        foreach ($ctx['adjustments'][$e->user_id] ?? [] as $adj) {
+            $put($adj->kind === 'bonus' ? 'bonus' : 'deduction', (float) $adj->amount, [
+                'adjustment_id' => $adj->id, 'label' => ($adj->kind === 'bonus' ? 'مكافأة: ' : 'خصم: ').$adj->reason,
+            ]);
+        }
+        if ((float) $e->commission_rate > 0) {
+            $collected = (float) ($ctx['collected'][$e->user_id] ?? 0);
+            $put('commission', $collected * (float) $e->commission_rate / 100, [
+                'quantity' => round($collected, 2), 'rate' => (float) $e->commission_rate,
+                'label' => 'عمولة المبيعات '.rtrim(rtrim(number_format((float) $e->commission_rate, 2), '0'), '.').'%',
+            ]);
+        }
+
+        $days = $ctx['days'][$e->user_id] ?? [];
+        $inEmployment = fn (string $d) => in_array($d, $employed, true);
+        if ($s['deduct_absence']) {
+            $absent = collect($days)->filter(fn ($d) => $d['absent'] && $inEmployment($d['date']))->count();
+            if ($absent) {
+                $put('absence', $absent * $dayRate, ['quantity' => $absent, 'rate' => $dayRate, 'label' => "غياب بلا إذن ({$absent} ".($absent === 1 ? 'يوم' : 'أيام').')']);
+            }
+        }
+        if ($s['deduct_unpaid_leave']) {
+            $unpaid = collect($employed)->filter(fn ($d) => ($ctx['unpaid'][$e->user_id] ?? collect())
+                ->contains(fn ($l) => $l->starts_on->toDateString() <= $d && $l->ends_on->toDateString() >= $d))->count();
+            if ($unpaid) {
+                $put('unpaid_leave', $unpaid * $dayRate, ['quantity' => $unpaid, 'rate' => $dayRate, 'label' => "إجازة بدون أجر ({$unpaid} ".($unpaid === 1 ? 'يوم' : 'أيام').')']);
+            }
+        }
+        if ($s['deduct_lateness']) {
+            $late = (int) collect($days)->filter(fn ($d) => $inEmployment($d['date']))->sum('late_minutes');
+            $covered = $late ? min($late, self::lateCovered($user, $period)) : 0;
+            $minutes = $late - $covered;
+            if ($minutes > 0) {
+                $put('lateness', $minutes * $dayRate / $dayMinutes, [
+                    'quantity' => $minutes, 'rate' => $dayRate / $dayMinutes, 'meta' => ['late' => $late, 'covered' => $covered],
+                    'label' => "التأخير ({$minutes} دقيقة)",
+                ]);
+            }
+        }
+        foreach ($ctx['advances'][$e->user_id] ?? [] as $adv) {
+            /** @var Advance $adv */
+            if ($adv->repayStart()->gt($period) || ($take = $adv->nextDeduction()) <= 0) {
+                continue;
+            }
+            $put('advance', $take / max((float) $adv->fx_rate, 0.000001), [
+                'advance_id' => $adv->id, 'meta' => ['amount' => $take, 'currency' => $adv->currency, 'balance' => $adv->balance()],
+                'label' => ($adv->repay_mode === 'instalments' && $adv->instalments > 1 ? 'قسط سلفة ' : 'سلفة ').$adv->number,
+            ]);
+        }
+
+        $have = $line->items()->get()->keyBy(fn (PayrollItem $i) => $i->key());
+        foreach ($want as $key => $attrs) {
+            $item = $have->pull($key);
+            if ($item && $item->edited) {
+                $item->update(['suggested' => $attrs['amount'], 'label' => $attrs['label']]);
+
+                continue;
+            }
+            $attrs += ['quantity' => null, 'rate' => null, 'meta' => null, 'advance_id' => null, 'adjustment_id' => null];
+            $item ? $item->update($attrs + ['suggested' => null]) : $line->items()->create($attrs);
+        }
+        // What is no longer proposed goes, unless someone decided it by hand.
+        $have->reject->edited->each->delete();
+    }
+
+    /** Late minutes the monthly permission balance still covers (HR policy «deduct lateness from the balance»). */
+    private static function lateCovered(User $user, Carbon $period): int
+    {
+        if (! Schedule::policy()['deduct_lateness']) {
+            return 0;
+        }
+        $minutes = 0;
+        foreach (Leaves::balances($user, $period->copy()->endOfMonth()->min(today())) as $b) {
+            if (! ($b['late'] ?? 0) || $b['allowance'] === null) {
+                continue;
+            }
+            $room = max(0.0, $b['allowance'] - ($b['used'] - $b['late']));
+            $covered = min($b['late'], $room);
+            $minutes += (int) round($b['unit'] === 'hour' ? $covered * 60 : $covered * Schedule::forDate($period)->dayMinutes());
+        }
+
+        return $minutes;
+    }
+
+    /**
+     * Money actually collected in a period per responsible person, in USD: receipts allocated to an invoice count for
+     * the owner of its contract (else the client's owner); the unallocated part and refunds go to the client's owner.
+     *
+     * @return array<int, float> user_id => USD
+     */
+    public static function collected(CarbonInterface $from, CarbonInterface $to): array
+    {
+        $out = [];
+        $add = function (?int $userId, float $usd) use (&$out) {
+            if ($userId) {
+                $out[$userId] = round(($out[$userId] ?? 0) + $usd, 2);
+            }
+        };
+        Payment::posted()->with(['client:id,owner_id', 'allocations.invoice.contract:id,owner_id'])
+            ->whereBetween('date', [$from->toDateString(), $to->toDateString()])->get()
+            ->each(function (Payment $p) use ($add) {
+                $rate = max((float) $p->fx_rate, 0.000001);
+                $owner = $p->client?->owner_id;
+                if (! $p->isReceipt()) {
+                    $add($owner, -(float) $p->amount / $rate);
+
+                    return;
+                }
+                $used = 0.0;
+                foreach ($p->allocations as $a) {
+                    $add($a->invoice?->contract?->owner_id ?? $owner, (float) $a->payment_amount / $rate);
+                    $used += (float) $a->payment_amount;
+                }
+                if ((float) $p->amount - $used > 0.004) {
+                    $add($owner, ((float) $p->amount - $used) / $rate);
+                }
+            });
+
+        return $out;
+    }
+
+    // ── Edits while a draft ──────────────────────────────────────────
+
+    /** Change an amount by hand (kept by recalculations until reset). */
+    public static function editItem(PayrollItem $item, float $amount, ?string $note, User $by): void
+    {
+        self::assertStatus($item->line->run, ['draft']);
+        $amount = round(max(0, $amount), 2);
+        if ($item->kind === 'advance' && $item->advance) {
+            $max = round($item->advance->balance() / max((float) $item->advance->fx_rate, 0.000001), 2);
+            if ($amount > $max + 0.009) {
+                throw ValidationException::withMessages(['amount' => "المتبقي من السلفة يعادل {$max} USD."]);
+            }
+        }
+        $item->update([
+            'suggested' => $item->edited ? $item->suggested : $item->amount,
+            'amount' => $amount, 'note' => $note, 'edited' => true, 'edited_by' => $by->id,
+        ]);
+        ActivityLogger::log('payroll.item_edited', $item->line->run, "تعديل «{$item->label}» لـ ".($item->line->user?->name ?? '—'), ['amount' => $amount]);
+    }
+
+    /** Back to what the system calculates. */
+    public static function resetItem(PayrollItem $item): void
+    {
+        $line = $item->line;
+        self::assertStatus($line->run, ['draft']);
+        $item->update(['edited' => false, 'note' => null, 'edited_by' => null]);
+        self::rebuildLine($line);
+    }
+
+    /** @param array<string, mixed> $data payment_method, account_id, note */
+    public static function updateLine(PayrollLine $line, array $data): void
+    {
+        self::assertStatus($line->run, ['draft', 'review', 'approved']);
+        if (! empty($data['account_id']) && ! Account::where('is_active', true)->whereKey($data['account_id'])->exists()) {
+            throw ValidationException::withMessages(['account_id' => 'الحساب غير متاح.']);
+        }
+        // A new method brings its default account unless one is chosen at the same time.
+        if (isset($data['payment_method']) && $data['payment_method'] !== $line->payment_method && ! array_key_exists('account_id', $data)) {
+            $data['account_id'] = self::settings()[$data['payment_method'].'_account_id'] ?? $line->account_id;
+        }
+        $line->update(collect($data)->only('payment_method', 'account_id', 'note')->all());
+    }
+
+    // ── Bonuses and one-off deductions ───────────────────────────────
+
+    /** Payroll preparers, or the person's manager (direct, team leader, department head) for a bonus. */
+    public static function canAdjust(User $by, int $userId): bool
+    {
+        if ($by->id === $userId && ! $by->is_super_admin) {
+            return false;
+        }
+
+        return $by->hasPermission('payroll.prepare') || Employee::managedUserIds($by)->contains($userId);
+    }
+
+    /** @param array{user_id: int, month: string, kind: string, amount: float, reason: string} $data */
+    public static function addAdjustment(array $data, User $by): PayrollAdjustment
+    {
+        $period = self::period($data['month']);
+        if (! self::canAdjust($by, (int) $data['user_id'])) {
+            abort(403);
+        }
+        if ($data['kind'] !== 'bonus' && ! $by->hasPermission('payroll.prepare')) {
+            abort(403, 'الخصم من صلاحية معدّ الكشف.');
+        }
+        self::assertOpenMonth($period);
+        $adj = PayrollAdjustment::create([
+            'user_id' => $data['user_id'], 'period' => $period->toDateString(), 'kind' => $data['kind'],
+            'amount' => round((float) $data['amount'], 2), 'reason' => $data['reason'], 'created_by' => $by->id,
+        ]);
+        ActivityLogger::log('payroll.adjustment_added', $adj->user, ($adj->kind === 'bonus' ? 'مكافأة ' : 'خصم ')."{$adj->amount} USD لشهر {$period->format('Y-m')}: {$adj->reason}");
+        self::refreshPerson($adj->user_id, $period);
+        // A manager's bonus reaches whoever prepares payroll.
+        if (! $by->hasPermission('payroll.prepare')) {
+            self::notify(self::holders('payroll.prepare', $by), 'payroll.bonus_added', "مكافأة مقترحة لـ {$adj->user?->name}",
+                "{$by->name}: {$adj->amount} USD لشهر {$period->format('Y-m')} — {$adj->reason}", self::runUrl($period));
+        }
+
+        return $adj;
+    }
+
+    public static function deleteAdjustment(PayrollAdjustment $adj, User $by): void
+    {
+        if (! ($by->hasPermission('payroll.prepare') || ((int) $adj->created_by === $by->id && self::canAdjust($by, $adj->user_id)))) {
+            abort(403);
+        }
+        self::assertOpenMonth($adj->period);
+        PayrollItem::where('adjustment_id', $adj->id)->delete();
+        $adj->delete();
+        ActivityLogger::log('payroll.adjustment_deleted', $adj->user, "حذف {$adj->reason} ({$adj->amount} USD)");
+        self::refreshPerson($adj->user_id, $adj->period);
+    }
+
+    private static function assertOpenMonth(CarbonInterface $period): void
+    {
+        $run = PayrollRun::whereDate('period', $period->copy()->startOfMonth())->first();
+        if ($run && ! $run->isDraft()) {
+            throw ValidationException::withMessages(['month' => "كشف {$run->month()} ".config("payroll.statuses.{$run->status}").'؛ أعده إلى مسودة أولاً.']);
+        }
+    }
+
+    private static function refreshPerson(int $userId, CarbonInterface $period): void
+    {
+        $line = PayrollLine::whereHas('run', fn ($q) => $q->whereDate('period', $period->copy()->startOfMonth())->where('status', 'draft'))
+            ->where('user_id', $userId)->first();
+        $line && self::rebuildLine($line);
+    }
+
+    // ── Workflow ──────────────────────────────────────────────────────
+
+    public static function submit(PayrollRun $run, User $by): void
+    {
+        self::assertStatus($run, ['draft']);
+        $run->load('lines.items', 'lines.user:id,name');
+        if ($run->lines->isEmpty()) {
+            throw ValidationException::withMessages(['run' => 'لا أحد في الكشف.']);
+        }
+        if ($neg = $run->lines->first(fn (PayrollLine $l) => $l->net() < 0)) {
+            throw ValidationException::withMessages(['run' => "صافي {$neg->user?->name} سالب؛ عدّل الخصومات أو قسط السلفة."]);
+        }
+        $run->forceFill(['status' => 'review', 'submitted_by' => $by->id, 'submitted_at' => now(), 'return_note' => null])->save();
+        ActivityLogger::log('payroll.submitted', $run, "إرسال {$run->label()} للاعتماد");
+        self::notify(self::holders('payroll.approve', $by), 'payroll.submitted', "{$run->label()} بانتظار اعتمادك",
+            'الصافي '.number_format(self::totals($run)['net'], 2).' USD لـ '.$run->lines->count().' موظفين', self::runUrl($run->period));
+    }
+
+    public static function approve(PayrollRun $run, User $by): void
+    {
+        self::assertStatus($run, ['review']);
+        $run->forceFill(['status' => 'approved', 'approved_by' => $by->id, 'approved_at' => now()])->save();
+        ActivityLogger::log('payroll.approved', $run, "اعتماد {$run->label()}");
+        self::notify(self::holders('payroll.pay', $by), 'payroll.approved', "{$run->label()} معتمد وجاهز للصرف",
+            'الصافي '.number_format(self::totals($run)['net'], 2).' USD', self::runUrl($run->period));
+    }
+
+    /** Back to draft (from review or approved) with a reason, to fix something. */
+    public static function reopen(PayrollRun $run, User $by, string $note): void
+    {
+        self::assertStatus($run, ['review', 'approved']);
+        $run->forceFill(['status' => 'draft', 'approved_by' => null, 'approved_at' => null, 'return_note' => $note])->save();
+        ActivityLogger::log('payroll.reopened', $run, "إعادة {$run->label()} إلى مسودة: $note");
+        $to = User::whereIn('id', array_filter([$run->submitted_by, $run->created_by]))->where('id', '!=', $by->id)->get();
+        self::notify($to, 'payroll.returned', "أُعيد {$run->label()} إلى مسودة", $note, self::runUrl($run->period));
+    }
+
+    /**
+     * Pay an approved run: per line its method and account (defaults from the line), one approved expense per account
+     * in that account's currency, advance deductions recorded on the advances.
+     *
+     * @param  array<int, array{payment_method?: string, account_id?: int|null}>  $lines  line id => choice
+     */
+    public static function pay(PayrollRun $run, User $by, CarbonInterface|string $date, array $lines = []): void
+    {
+        self::assertStatus($run, ['approved']);
+        $date = Carbon::parse($date)->startOfDay();
+        if ($date->isAfter(today())) {
+            throw ValidationException::withMessages(['date' => 'لا يُسجَّل الصرف بتاريخ مستقبلي.']);
+        }
+        $run->load('lines.items.advance', 'lines.user:id,name');
+
+        DB::transaction(function () use ($run, $by, $date, $lines) {
+            $byAccount = [];
+            foreach ($run->lines as $line) {
+                $choice = $lines[$line->id] ?? [];
+                $line->fill(array_filter(['payment_method' => $choice['payment_method'] ?? null, 'account_id' => $choice['account_id'] ?? null]))->save();
+                if ($line->net() <= 0) {
+                    continue;
+                }
+                if (! $line->account_id || ! ($acc = Account::where('is_active', true)->find($line->account_id))) {
+                    throw ValidationException::withMessages(['lines' => "اختر الحساب الذي يُصرف منه راتب {$line->user?->name}."]);
+                }
+                $byAccount[$acc->id] ??= ['account' => $acc, 'usd' => 0.0, 'people' => 0];
+                $byAccount[$acc->id]['usd'] += $line->net();
+                $byAccount[$acc->id]['people']++;
+            }
+            $category = self::expenseCategory();
+            foreach ($byAccount as ['account' => $acc, 'usd' => $usd, 'people' => $n]) {
+                $rate = Expenses::rate($acc->currency, $date);
+                $e = new Expense([
+                    'date' => $date->toDateString(), 'category_id' => $category->id, 'description' => "{$run->label()} ($n ".($n === 1 ? 'موظف' : 'موظفين').')',
+                    'amount' => round($usd * $rate, 2), 'currency' => $acc->currency, 'fx_rate' => $rate, 'paid_by' => 'account', 'account_id' => $acc->id,
+                    'payroll_run_id' => $run->id, 'user_id' => $by->id, 'created_by' => $by->id,
+                ]);
+                $e->number = NumberSequencer::next('expense');
+                $e->status = 'approved';
+                $e->forceFill(['decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => 'صرف كشف الرواتب'])->save();
+                ActivityLogger::log('finance.expense_created', $e, "مصروف {$e->number} من {$run->label()}: {$e->amount} {$e->currency}");
+            }
+            foreach ($run->lines as $line) {
+                foreach ($line->items->where('kind', 'advance')->where('amount', '>', 0) as $item) {
+                    $adv = $item->advance;
+                    if (! $adv || ! $adv->isPosted()) {
+                        continue;
+                    }
+                    $amount = min($adv->balance(), round((float) $item->amount * (float) $adv->fx_rate, 2));
+                    if ($amount > 0) {
+                        AdvanceReturn::create([
+                            'advance_id' => $adv->id, 'payroll_item_id' => $item->id, 'account_id' => null, 'date' => $date->toDateString(),
+                            'amount' => $amount, 'notes' => "خصم من {$run->label()}", 'created_by' => $by->id,
+                        ]);
+                    }
+                }
+            }
+            $run->forceFill(['status' => 'paid', 'paid_by' => $by->id, 'paid_at' => now(), 'paid_on' => $date->toDateString()])->save();
+            ActivityLogger::log('payroll.paid', $run, "صرف {$run->label()}: ".number_format(self::totals($run)['net'], 2).' USD');
+        });
+    }
+
+    /** Undo a payment entered by mistake: its expenses are cancelled and the advance deductions removed. */
+    public static function unpay(PayrollRun $run, User $by, string $reason): void
+    {
+        self::assertStatus($run, ['paid']);
+        DB::transaction(function () use ($run, $by, $reason) {
+            foreach ($run->expenses()->where('status', 'approved')->get() as $e) {
+                $e->forceFill(['status' => 'cancelled', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $reason])->save();
+                ActivityLogger::log('finance.expense_cancelled', $e, "إلغاء المصروف {$e->number} مع التراجع عن صرف {$run->label()}");
+            }
+            AdvanceReturn::whereIn('payroll_item_id', PayrollItem::whereIn('payroll_line_id', $run->lines()->select('id'))->select('id'))->delete();
+            $run->forceFill(['status' => 'approved', 'paid_by' => null, 'paid_at' => null, 'paid_on' => null])->save();
+            ActivityLogger::log('payroll.unpaid', $run, "التراجع عن صرف {$run->label()}: $reason");
+        });
+    }
+
+    public static function delete(PayrollRun $run): void
+    {
+        self::assertStatus($run, ['draft']);
+        $run->delete();
+        ActivityLogger::log('payroll.deleted', null, "حذف مسودة {$run->label()}");
+    }
+
+    // ── Reading ───────────────────────────────────────────────────────
+
+    /** @return array{earnings: float, deductions: float, net: float, people: int, by_kind: array<string, float>} */
+    public static function totals(PayrollRun $run): array
+    {
+        $run->loadMissing('lines.items');
+        $items = $run->lines->flatMap->items;
+
+        return [
+            'earnings' => round($run->lines->sum(fn ($l) => $l->earnings()), 2),
+            'deductions' => round($run->lines->sum(fn ($l) => $l->deductions()), 2),
+            'net' => round($run->lines->sum(fn ($l) => $l->net()), 2),
+            'people' => $run->lines->count(),
+            'by_kind' => $items->groupBy('kind')->map(fn ($g) => round((float) $g->sum('amount'), 2))->all(),
+        ];
+    }
+
+    private static function runUrl(CarbonInterface $period): string
+    {
+        return '/hr/payroll/'.$period->format('Y-m');
+    }
+
+    /** @param list<string> $allowed */
+    private static function assertStatus(PayrollRun $run, array $allowed): void
+    {
+        if (! in_array($run->status, $allowed, true)) {
+            throw ValidationException::withMessages(['run' => "الكشف ".config("payroll.statuses.{$run->status}").'؛ لا يمكن هذا الإجراء الآن.']);
+        }
+    }
+
+    /** Active people holding a permission, without $except. @return Collection<int, User> */
+    public static function holders(string $permission, ?User $except = null): Collection
+    {
+        return User::where('is_active', true)->where('is_guest', false)->get()
+            ->filter(fn (User $u) => $u->hasPermission($permission) && $u->id !== $except?->id)->values();
+    }
+
+    /** @param iterable<User> $users */
+    public static function notify(iterable $users, string $kind, string $title, string $body, string $url): void
+    {
+        foreach ($users as $u) {
+            $u->notify(new TaskNotification(['kind' => $kind, 'title' => $title, 'body' => $body, 'url' => $url]));
+        }
+    }
+}

@@ -17,12 +17,13 @@ class Employee extends Model
 {
     use SoftDeletes;
 
-    public const SALARY_FIELDS = ['pay_type', 'base_salary', 'allowances', 'pay_currency', 'hourly_cost'];
+    public const SALARY_FIELDS = ['pay_type', 'base_salary', 'allowances', 'pay_currency', 'hourly_cost', 'commission_rate', 'pay_method', 'bank_name', 'bank_account', 'ewallet'];
 
     protected $fillable = [
         'user_id', 'employee_no', 'job_title', 'department_id', 'manager_id', 'employment_type', 'status', 'hire_date', 'end_date', 'end_reason',
         'work_location', 'personal_email', 'address', 'emergency_name', 'emergency_phone', 'skills', 'notes',
         'pay_type', 'base_salary', 'allowances', 'pay_currency', 'hourly_cost', 'vendor_id', 'created_by',
+        'commission_rate', 'pay_method', 'bank_name', 'bank_account', 'ewallet',
     ];
 
     protected function casts(): array
@@ -34,6 +35,7 @@ class Employee extends Model
             'base_salary' => 'decimal:2',
             'allowances' => 'decimal:2',
             'hourly_cost' => 'decimal:2',
+            'commission_rate' => 'decimal:2',
         ];
     }
 
@@ -98,6 +100,14 @@ class Employee extends Model
     public function isManagedBy(User $user): bool
     {
         return self::managedUserIds($user)->contains($this->user_id);
+    }
+
+    /** Bank account or e-wallet, for the payroll line (hidden without salary access). */
+    public function payout(): ?string
+    {
+        $bank = trim(implode(' · ', array_filter([$this->bank_name, $this->bank_account])));
+
+        return trim(implode(' — ', array_filter([$bank, $this->ewallet ? 'محفظة: '.$this->ewallet : null]))) ?: null;
     }
 
     public function label(): string

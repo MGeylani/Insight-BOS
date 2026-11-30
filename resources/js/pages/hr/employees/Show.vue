@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { Pencil, UserX, UserCheck, ShieldCheck, Plus, Trash2, CheckCircle2, Circle, Clock, ListChecks, Mail, Phone } from '@lucide/vue';
+import { Pencil, UserX, UserCheck, ShieldCheck, Plus, Trash2, CheckCircle2, Circle, Clock, ListChecks, Mail, Phone, Gift } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -13,7 +13,13 @@ import AttachmentsPanel from '@/components/AttachmentsPanel.vue';
 import HrTabs from '@/components/hr/HrTabs.vue';
 import { statusTone, typeTone, hoursLabel, money } from '@/lib/hr';
 
-const props = defineProps({ employee: Object, checklists: Array, files: Object, vocab: Object, can: Object });
+const props = defineProps({ employee: Object, checklists: Array, files: Object, vocab: Object, can: Object, bonuses: Array });
+
+// A bonus for this person (their manager or payroll), for the current month by default.
+const giving = ref(false);
+const bonus = useForm({ user_id: props.employee.user.id, month: new Date().toISOString().slice(0, 7), kind: 'bonus', amount: '', reason: '' });
+const addBonus = () => bonus.post('/hr/payroll/adjustments', { preserveScroll: true, onSuccess: () => { giving.value = false; bonus.reset('amount', 'reason'); } });
+const delBonus = (b) => confirm(`حذف «${b.reason}»؟`) && router.delete(`/hr/payroll/adjustments/${b.id}`, { preserveScroll: true });
 const e = props.employee;
 const keep = { preserveScroll: true, preserveState: true };
 const days = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -144,7 +150,25 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
                         <div class="flex justify-between"><dt class="text-slate-500">{{ vocab.pay_types[e.pay.pay_type] }}</dt><dd class="num font-medium">{{ money(e.pay.base_salary, e.pay.pay_currency) }}</dd></div>
                         <div class="flex justify-between"><dt class="text-slate-500">البدلات</dt><dd class="num font-medium">{{ money(e.pay.allowances, e.pay.pay_currency) }}</dd></div>
                         <div class="flex justify-between"><dt class="text-slate-500">تكلفة الساعة</dt><dd class="num font-medium">{{ money(e.pay.hourly_cost) }}</dd></div>
+                        <div v-if="e.pay.commission_rate" class="flex justify-between"><dt class="text-slate-500">عمولة المبيعات</dt><dd class="num font-medium">{{ e.pay.commission_rate }}%</dd></div>
+                        <div class="flex justify-between gap-3"><dt class="text-slate-500">الصرف</dt><dd class="text-end">{{ vocab.payment_methods[e.pay.pay_method] ?? '—' }}<p v-if="e.pay.payout" class="text-xs text-slate-500">{{ e.pay.payout }}</p></dd></div>
                     </dl>
+                </div>
+
+                <div v-if="can.bonus" class="card p-5">
+                    <div class="mb-3 flex items-center justify-between">
+                        <h3 class="text-sm font-semibold text-navy">المكافآت</h3>
+                        <Btn size="sm" variant="secondary" @click="giving = true"><Gift class="size-3.5" /> مكافأة</Btn>
+                    </div>
+                    <p v-if="!bonuses.length" class="text-sm text-slate-500">تُضاف إلى كشف رواتب الشهر الذي تختاره، بمبلغ وسبب.</p>
+                    <ul class="space-y-1.5 text-sm">
+                        <li v-for="b in bonuses" :key="b.id" class="flex items-center gap-2">
+                            <span class="num text-xs text-slate-500">{{ b.month }}</span>
+                            <span class="min-w-0 flex-1 truncate">{{ b.reason }}</span>
+                            <span class="num" :class="b.kind === 'bonus' ? 'text-emerald-700' : 'text-red-700'">{{ money(b.amount) }}</span>
+                            <button type="button" class="text-slate-400 hover:text-red-600" @click="delBonus(b)"><Trash2 class="size-3.5" /></button>
+                        </li>
+                    </ul>
                 </div>
 
                 <div class="card p-5">
@@ -184,6 +208,14 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
                 <Field label="السبب" id="rs" :error="leave.errors.reason" required><input id="rs" v-model="leave.reason" class="field-input" placeholder="استقالة، انتهاء عقد، …" /></Field>
             </div>
             <template #footer><Btn variant="secondary" @click="leaving = false">تراجع</Btn><Btn variant="danger" :loading="leave.processing" @click="terminate">تأكيد</Btn></template>
+        </Modal>
+        <Modal v-model="giving" title="مكافأة">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <Field label="الشهر" id="bm" :error="bonus.errors.month"><input id="bm" v-model="bonus.month" type="month" dir="ltr" class="field-input" /></Field>
+                <Field label="المبلغ (USD)" id="ba" :error="bonus.errors.amount" required><input id="ba" v-model="bonus.amount" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
+                <Field label="السبب" id="br" class="sm:col-span-2" :error="bonus.errors.reason" required><input id="br" v-model="bonus.reason" class="field-input" /></Field>
+            </div>
+            <template #footer><Btn variant="secondary" @click="giving = false">تراجع</Btn><Btn :loading="bonus.processing" @click="addBonus">إضافة</Btn></template>
         </Modal>
     </AppLayout>
 </template>

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** Money back from an advance: into an account, or deducted (no account). In the advance's currency. */
 class AdvanceReturn extends Model
 {
-    protected $fillable = ['advance_id', 'account_id', 'date', 'amount', 'notes', 'created_by'];
+    protected $fillable = ['advance_id', 'payroll_item_id', 'account_id', 'date', 'amount', 'notes', 'created_by'];
 
     protected function casts(): array
     {

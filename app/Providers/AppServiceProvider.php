@@ -81,6 +81,8 @@ class AppServiceProvider extends ServiceProvider
             'channel' => Channel::class,
             'announcement' => Announcement::class,
             'deliverable' => Deliverable::class,
+            'payroll_run' => \App\Models\PayrollRun::class,
+            'advance_request' => \App\Models\AdvanceRequest::class,
         ]);
 
         Password::defaults(fn () => Password::min(10)->letters()->numbers());

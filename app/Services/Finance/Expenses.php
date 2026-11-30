@@ -232,7 +232,8 @@ class Expenses
     {
         return match ($e->status) {
             'pending' => self::canEdit($u, $e),
-            'approved' => $u->permissionScope('finance.delete') === 'all' && ! $e->reimbursement_id,
+            // A payroll expense is undone from its payroll run («التراجع عن الصرف»).
+            'approved' => $u->permissionScope('finance.delete') === 'all' && ! $e->reimbursement_id && ! $e->payroll_run_id,
             default => false,
         };
     }

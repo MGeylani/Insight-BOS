@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Hr;
 
 use App\Http\Controllers\Controller;
+use App\Models\Advance;
+use App\Models\AdvanceRequest;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\WorkLog;
+use App\Services\Hr\AdvanceRequests;
 use App\Services\Hr\Attendance;
 use App\Services\Hr\Leaves;
 use App\Services\Hr\WorkLogs;
@@ -95,6 +98,50 @@ class SelfServiceController extends Controller
         Leaves::cancel($leave, $request->user());
 
         return back()->with('success', 'أُلغي الطلب.');
+    }
+
+    /** My salary advances (and requests, when payroll allows them). */
+    public function advances(Request $request): Response|RedirectResponse
+    {
+        $user = $request->user();
+        if (! $user->keepsHours()) {
+            return redirect('/my-work');
+        }
+
+        return Inertia::render('self/Advances', [
+            'advances' => Advance::with('returns')->where('user_id', $user->id)->where('kind', 'salary_advance')->where('status', 'posted')->latest('date')->get()
+                ->map(fn (Advance $a) => [
+                    ...$a->only('id', 'number', 'currency', 'repay_mode', 'instalments'), 'date' => $a->date->toDateString(),
+                    'amount' => (float) $a->amount, 'returned' => $a->returned(), 'balance' => $a->balance(), 'repay_from' => $a->repayStart()->format('Y-m'),
+                    'next' => $a->balance() > 0 ? $a->nextDeduction() : 0,
+                ]),
+            'requests' => AdvanceRequest::with('decider:id,name')->where('user_id', $user->id)->latest()->limit(50)->get()->map(fn (AdvanceRequest $r) => [
+                ...$r->only('id', 'reason', 'repay_mode', 'instalments', 'status', 'decision_note'), 'amount' => (float) $r->amount,
+                'created_at' => $r->created_at->toIso8601String(), 'decider' => $r->decider?->name,
+            ]),
+            'enabled' => AdvanceRequests::enabled(),
+            'repay_modes' => config('payroll.repay_modes'),
+        ]);
+    }
+
+    public function storeAdvanceRequest(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'gt:0', 'max:1000000'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'repay_mode' => ['required', 'in:once,instalments'],
+            'instalments' => ['nullable', 'integer', 'between:2,24'],
+        ]);
+        AdvanceRequests::request($request->user(), $data);
+
+        return back()->with('success', 'أُرسل طلب السلفة.');
+    }
+
+    public function cancelAdvanceRequest(Request $request, AdvanceRequest $advanceRequest): RedirectResponse
+    {
+        AdvanceRequests::cancel($advanceRequest, $request->user());
+
+        return back()->with('success', 'سُحب الطلب.');
     }
 
     public function workLog(Request $request): Response

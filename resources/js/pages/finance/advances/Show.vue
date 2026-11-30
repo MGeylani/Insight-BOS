@@ -27,7 +27,7 @@ const reverse = () => confirm('عكس العهدة؟ تُلغى ويعود ال�
 
 <template>
     <AppLayout :title="a.number">
-        <PageHeader :title="`${kinds[a.kind]} ${a.number}`" :subtitle="`${a.user?.name} · ${formatDate(a.date)} · من ${a.account}`">
+        <PageHeader :title="`${kinds[a.kind]} ${a.number}`" :subtitle="`${a.user?.name} · ${formatDate(a.date)} · من ${a.account}` + (a.kind === 'salary_advance' ? ` · تُسترد من الراتب ${a.repay_mode === 'instalments' ? `على ${a.instalments} أقساط` : 'دفعة واحدة'} من ${a.repay_from}` : '')">
             <template #actions>
                 <Btn v-if="can.spend && a.balance > 0" variant="secondary" href="/finance/expenses/create"><Plus class="size-4" /> مصروف من العهدة</Btn>
                 <Btn v-if="can.return && a.balance > 0" @click="openReturn"><Undo2 class="size-4" /> إرجاع / خصم</Btn>

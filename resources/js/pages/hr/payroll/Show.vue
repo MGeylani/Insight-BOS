@@ -1,0 +1,245 @@
+<script setup>
+import { computed, reactive, ref } from 'vue';
+import { Link, router, useForm } from '@inertiajs/vue3';
+import { ChevronDown, RefreshCw, Send, CheckCircle2, Undo2, Banknote, Trash2, Plus, Pencil, RotateCcw, Gift, MinusCircle } from '@lucide/vue';
+import AppLayout from '@/layouts/AppLayout.vue';
+import PageHeader from '@/components/PageHeader.vue';
+import Btn from '@/components/Btn.vue';
+import Badge from '@/components/Badge.vue';
+import Modal from '@/components/Modal.vue';
+import Field from '@/components/Field.vue';
+import EmptyState from '@/components/EmptyState.vue';
+import HrTabs from '@/components/hr/HrTabs.vue';
+import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
+import { money, monthLabel } from '@/lib/crm';
+import { payrollTone } from '@/lib/hr';
+
+const props = defineProps({
+    run: Object, lines: Array, skipped: Array, adjustments: Array, people: Array, accounts: Array, statuses: Object, methods: Object, can: Object, default_accounts: Object,
+});
+
+const draft = computed(() => props.run.status === 'draft');
+const editable = computed(() => draft.value && props.can.prepare);
+const opened = reactive({});
+const toggle = (id) => (opened[id] = !opened[id]);
+const sumKinds = (l, kinds) => l.items.filter((i) => kinds.includes(i.kind)).reduce((s, i) => s + i.amount, 0);
+const t = computed(() => props.run.totals);
+const today = new Date().toISOString().slice(0, 10);
+const opts = { preserveScroll: true };
+
+// Workflow
+const post = (path, msg) => (!msg || confirm(msg)) && router.post(`/hr/payroll/${props.run.id}/${path}`, {}, opts);
+const destroy = () => confirm('حذف مسودة الكشف؟') && router.delete(`/hr/payroll/${props.run.id}`);
+const noteFor = ref(null); // 'reopen' | 'unpay'
+const noteForm = useForm({ note: '' });
+const sendNote = () => noteForm.post(`/hr/payroll/${props.run.id}/${noteFor.value}`, { ...opts, onSuccess: () => { noteFor.value = null; noteForm.reset(); } });
+
+// Paying: method and account per person (defaults from the line).
+const paying = ref(false);
+const payForm = useForm({ date: today, lines: {} });
+const openPay = () => {
+    payForm.lines = Object.fromEntries(props.lines.map((l) => [l.id, { payment_method: l.payment_method, account_id: l.account_id }]));
+    paying.value = true;
+};
+const pay = () => payForm.post(`/hr/payroll/${props.run.id}/pay`, { ...opts, onSuccess: () => (paying.value = false) });
+const lineEditable = computed(() => props.run.status !== 'paid' && (props.can.prepare || props.can.pay));
+const setLine = (l, patch) => router.put(`/hr/payroll/lines/${l.id}`, patch, opts);
+
+// One item by hand
+const item = ref(null);
+const itemForm = useForm({ amount: 0, note: '' });
+const editItem = (i) => { item.value = i; itemForm.amount = i.amount; itemForm.note = i.note ?? ''; };
+const saveItem = () => itemForm.put(`/hr/payroll/items/${item.value.id}`, { ...opts, onSuccess: () => (item.value = null) });
+const resetItem = () => router.post(`/hr/payroll/items/${item.value.id}/reset`, {}, { ...opts, onSuccess: () => (item.value = null) });
+
+// Bonuses and one-off deductions
+const adding = ref(false);
+const adj = useForm({ user_id: '', month: props.run.month, kind: 'bonus', amount: '', reason: '' });
+const addAdj = () => adj.post('/hr/payroll/adjustments', { ...opts, onSuccess: () => { adding.value = false; adj.reset('amount', 'reason'); } });
+const delAdj = (a) => confirm(`حذف «${a.reason}»؟`) && router.delete(`/hr/payroll/adjustments/${a.id}`, opts);
+
+const detail = (i) => {
+    if (['absence', 'unpaid_leave'].includes(i.kind)) return `${formatNumber(i.quantity, 0)} × ${money(i.rate)}`;
+    if (i.kind === 'lateness') return `${formatNumber(i.quantity, 0)} دقيقة${i.meta?.covered ? ` (غطّى رصيد الإذن ${i.meta.covered})` : ''}`;
+    if (i.kind === 'commission') return `${i.rate}% من ${money(i.quantity)} محصَّلة`;
+    if (i.kind === 'advance') return `${money(i.meta?.amount, i.meta?.currency)} · المتبقي قبل الخصم ${money(i.meta?.balance, i.meta?.currency)}`;
+    if (i.kind === 'base' && i.meta?.currency && i.meta.currency !== 'USD') return `${money(i.meta.salary, i.meta.currency)} بسعر ${i.meta.fx}`;
+    if (i.meta?.employed_days !== undefined || (i.kind === 'base' && i.quantity < i.meta?.work_days)) return `${i.quantity ?? i.meta.employed_days} من ${i.meta.work_days} يوم عمل`;
+    return '';
+};
+</script>
+
+<template>
+    <AppLayout :title="`رواتب ${run.month}`">
+        <PageHeader :title="`كشف رواتب ${monthLabel(run.month)}`" :subtitle="run.paid_on ? `صُرف في ${formatDate(run.paid_on)}` : `الصرف المقرر ${formatDate(run.pay_date)} · بالدولار`">
+            <template #actions>
+                <Badge :tone="payrollTone[run.status]">{{ statuses[run.status] }}</Badge>
+                <template v-if="editable">
+                    <Btn variant="secondary" @click="post('rebuild')"><RefreshCw class="size-4" /> إعادة الحساب</Btn>
+                    <Btn variant="ghost" @click="destroy"><Trash2 class="size-4" /></Btn>
+                    <Btn @click="post('submit', 'إرسال الكشف للاعتماد؟ لا تُعدَّل البنود بعدها إلا بإعادته إلى مسودة.')"><Send class="size-4" /> إرسال للاعتماد</Btn>
+                </template>
+                <template v-if="can.approve && ['review', 'approved'].includes(run.status)">
+                    <Btn variant="secondary" @click="noteFor = 'reopen'"><Undo2 class="size-4" /> إعادة إلى مسودة</Btn>
+                    <Btn v-if="run.status === 'review'" @click="post('approve', 'اعتماد الكشف؟')"><CheckCircle2 class="size-4" /> اعتماد</Btn>
+                </template>
+                <Btn v-if="can.pay && run.status === 'approved'" @click="openPay"><Banknote class="size-4" /> صرف الرواتب</Btn>
+                <Btn v-if="can.pay && run.status === 'paid'" variant="secondary" @click="noteFor = 'unpay'"><Undo2 class="size-4" /> التراجع عن الصرف</Btn>
+            </template>
+        </PageHeader>
+        <HrTabs />
+
+        <div v-if="draft && run.return_note" class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">أُعيد إلى مسودة: {{ run.return_note }}</div>
+
+        <div class="mb-6 grid gap-4 sm:grid-cols-4">
+            <div class="card p-4"><p class="text-xs text-slate-500">الموظفون</p><p class="num mt-1 text-2xl font-bold text-navy">{{ t.people }}</p></div>
+            <div class="card p-4"><p class="text-xs text-slate-500">المستحقات</p><p class="num mt-1 text-xl font-bold text-navy">{{ money(t.earnings) }}</p></div>
+            <div class="card p-4"><p class="text-xs text-slate-500">الخصومات والسلف</p><p class="num mt-1 text-xl font-bold text-red-700">{{ money(t.deductions) }}</p></div>
+            <div class="card p-4"><p class="text-xs text-slate-500">الصافي المستحق</p><p class="num mt-1 text-xl font-bold text-plum">{{ money(t.net) }}</p></div>
+        </div>
+
+        <div class="card overflow-hidden">
+            <div class="overflow-x-auto">
+                <table v-if="lines.length" class="tbl">
+                    <thead><tr><th /><th>الموظف</th><th>الأساسي والبدلات</th><th>مكافآت وعمولات</th><th>خصومات وسلف</th><th>الصافي</th><th>الصرف</th></tr></thead>
+                    <tbody>
+                        <template v-for="l in lines" :key="l.id">
+                            <tr class="cursor-pointer" @click="toggle(l.id)">
+                                <td class="w-8"><ChevronDown class="size-4 text-slate-400 transition" :class="{ '-rotate-90': !opened[l.id] }" /></td>
+                                <td>
+                                    <p class="font-medium">{{ l.user?.name }}</p>
+                                    <p class="text-xs text-slate-500">{{ [l.job_title, l.department].filter(Boolean).join(' · ') || '—' }}<template v-if="l.employed_days < l.work_days"> · {{ l.employed_days }}/{{ l.work_days }} يوم</template></p>
+                                </td>
+                                <td class="num">{{ money(sumKinds(l, ['base', 'allowances'])) }}</td>
+                                <td class="num text-emerald-700">{{ sumKinds(l, ['bonus', 'commission']) ? money(sumKinds(l, ['bonus', 'commission'])) : '—' }}</td>
+                                <td class="num text-red-700">{{ l.deductions ? money(l.deductions) : '—' }}</td>
+                                <td class="num font-semibold" :class="l.net < 0 ? 'text-red-700' : 'text-navy'">{{ money(l.net) }}</td>
+                                <td class="whitespace-nowrap text-sm" @click.stop>
+                                    <template v-if="lineEditable">
+                                        <select :value="l.payment_method" class="field-input w-auto py-1 text-xs" @change="setLine(l, { payment_method: $event.target.value })"><option v-for="(lb, k) in methods" :key="k" :value="k">{{ lb }}</option></select>
+                                        <select :value="l.account_id" class="field-input ms-1 w-auto py-1 text-xs" @change="setLine(l, { account_id: $event.target.value || null })"><option :value="null">الحساب…</option><option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option></select>
+                                    </template>
+                                    <span v-else class="text-slate-600">{{ methods[l.payment_method] }} · {{ l.account ?? '—' }}</span>
+                                </td>
+                            </tr>
+                            <tr v-if="opened[l.id]" class="bg-slate-50/60">
+                                <td />
+                                <td colspan="6" class="py-3">
+                                    <div class="grid gap-4 lg:grid-cols-3">
+                                        <ul class="space-y-1.5 text-sm lg:col-span-2">
+                                            <li v-for="i in l.items" :key="i.id" class="flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/70">
+                                                <component :is="i.direction === 'earning' ? Plus : MinusCircle" class="size-4 shrink-0" :class="i.direction === 'earning' ? 'text-emerald-600' : 'text-red-600'" />
+                                                <div class="min-w-0 flex-1">
+                                                    <p class="truncate">{{ i.label }} <Badge v-if="i.edited" tone="amber">معدَّل يدوياً</Badge></p>
+                                                    <p v-if="detail(i) || i.note || i.edited" class="text-xs text-slate-500">
+                                                        {{ detail(i) }}<template v-if="i.edited && i.suggested !== null"> · المحسوب {{ money(i.suggested) }}</template><template v-if="i.note"> · {{ i.note }}</template>
+                                                    </p>
+                                                </div>
+                                                <span class="num font-medium" :class="i.direction === 'earning' ? '' : 'text-red-700'">{{ i.direction === 'earning' ? '' : '−' }}{{ money(i.amount) }}</span>
+                                                <button v-if="editable && !i.adjustment_id" type="button" class="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-navy" title="تعديل" @click="editItem(i)"><Pencil class="size-3.5" /></button>
+                                            </li>
+                                        </ul>
+                                        <dl class="space-y-1.5 text-xs text-slate-600">
+                                            <div class="flex justify-between"><dt>الراتب في الملف</dt><dd class="num">{{ money(l.base_salary, l.pay_currency) }}<template v-if="l.allowances"> + {{ money(l.allowances, l.pay_currency) }}</template></dd></div>
+                                            <div class="flex justify-between"><dt>أيام العمل في الشهر</dt><dd class="num">{{ l.work_days }}</dd></div>
+                                            <div class="flex justify-between"><dt>أجر اليوم</dt><dd class="num">{{ money(l.day_rate) }}</dd></div>
+                                            <div class="flex justify-between gap-3"><dt>الحساب / المحفظة</dt><dd class="text-end">{{ l.payout ?? '— غير مسجّل في الملف' }}</dd></div>
+                                        </dl>
+                                    </div>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+                <EmptyState v-else title="لا أحد في الكشف" text="لا يوجد موظف براتب شهري على رأس العمل في هذا الشهر. أكمل «الأجر» في ملفات الموظفين ثم أعد الحساب." />
+            </div>
+        </div>
+
+        <div class="mt-6 grid gap-6 lg:grid-cols-3">
+            <div class="card p-5 lg:col-span-2">
+                <div class="mb-3 flex items-center justify-between">
+                    <h3 class="text-sm font-semibold text-navy">المكافآت والخصومات اليدوية</h3>
+                    <Btn v-if="editable" size="sm" variant="secondary" @click="adding = true"><Gift class="size-3.5" /> إضافة</Btn>
+                </div>
+                <ul v-if="adjustments.length" class="divide-y divide-slate-100 text-sm">
+                    <li v-for="a in adjustments" :key="a.id" class="flex items-center gap-3 py-2">
+                        <Badge :tone="a.kind === 'bonus' ? 'green' : 'red'">{{ a.kind === 'bonus' ? 'مكافأة' : 'خصم' }}</Badge>
+                        <span class="font-medium">{{ a.user }}</span>
+                        <span class="min-w-0 flex-1 truncate text-slate-600">{{ a.reason }}<span class="text-xs text-slate-400"> · {{ a.by }}</span></span>
+                        <span class="num">{{ money(a.amount) }}</span>
+                        <button v-if="editable" type="button" class="rounded p-1 text-slate-400 hover:text-red-600" @click="delAdj(a)"><Trash2 class="size-3.5" /></button>
+                    </li>
+                </ul>
+                <p v-else class="text-sm text-slate-500">لا شيء هذا الشهر. المدير المباشر يضيف مكافأة لفريقه من ملف الموظف.</p>
+            </div>
+            <div class="space-y-6">
+                <div class="card p-5 text-sm">
+                    <h3 class="mb-3 font-semibold text-navy">السجل</h3>
+                    <ul class="space-y-1.5">
+                        <li v-for="h in run.history" :key="h.label" class="flex justify-between gap-2"><span>{{ h.label }}: {{ h.by ?? '—' }}</span><span class="text-xs text-slate-500">{{ formatDateTime(h.at) }}</span></li>
+                    </ul>
+                    <div v-if="run.expenses.length" class="mt-3 border-t border-slate-100 pt-3">
+                        <p class="mb-1 text-xs text-slate-500">في المالية</p>
+                        <Link v-for="e in run.expenses" :key="e.id" :href="`/finance/expenses/${e.id}`" class="flex justify-between text-brand hover:underline"><span>{{ e.number }} · {{ e.account }}</span><span class="num">{{ money(e.amount, e.currency) }}</span></Link>
+                    </div>
+                </div>
+                <div v-if="skipped.length" class="card p-5 text-sm">
+                    <h3 class="mb-3 font-semibold text-navy">خارج الكشف</h3>
+                    <ul class="space-y-1.5">
+                        <li v-for="s in skipped" :key="s.employee_id"><Link :href="`/hr/employees/${s.employee_id}`" class="font-medium hover:text-brand">{{ s.user?.name }}</Link><span class="text-xs text-slate-500"> — {{ s.reason }}</span></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <Modal :model-value="!!item" :title="item?.label" @update:model-value="item = null">
+            <template v-if="item">
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <Field label="المبلغ (USD)" id="ia" :error="itemForm.errors.amount"><input id="ia" v-model="itemForm.amount" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
+                    <Field label="السبب" id="in"><input id="in" v-model="itemForm.note" class="field-input" placeholder="مثل: يوم بعذر" /></Field>
+                </div>
+                <p class="mt-3 text-xs text-slate-500">المبلغ المعدَّل يبقى عند إعادة الحساب حتى تعيده إلى المحسوب.<template v-if="item.edited && item.suggested !== null"> المحسوب الآن: {{ money(item.suggested) }}.</template></p>
+            </template>
+            <template #footer>
+                <Btn v-if="item?.edited" variant="ghost" @click="resetItem"><RotateCcw class="size-4" /> المحسوب</Btn>
+                <Btn variant="secondary" @click="item = null">تراجع</Btn><Btn :loading="itemForm.processing" @click="saveItem">حفظ</Btn>
+            </template>
+        </Modal>
+
+        <Modal v-model="adding" title="مكافأة أو خصم">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <Field label="الموظف" id="au" :error="adj.errors.user_id" required><select id="au" v-model="adj.user_id" class="field-input"><option value="">—</option><option v-for="p in people" :key="p.id" :value="p.id">{{ p.name }}</option></select></Field>
+                <Field label="النوع" id="ak"><select id="ak" v-model="adj.kind" class="field-input"><option value="bonus">مكافأة</option><option value="deduction">خصم</option></select></Field>
+                <Field label="المبلغ (USD)" id="am" :error="adj.errors.amount" required><input id="am" v-model="adj.amount" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
+                <Field label="السبب" id="ar" :error="adj.errors.reason || adj.errors.month" required><input id="ar" v-model="adj.reason" class="field-input" /></Field>
+            </div>
+            <template #footer><Btn variant="secondary" @click="adding = false">تراجع</Btn><Btn :loading="adj.processing" @click="addAdj">إضافة</Btn></template>
+        </Modal>
+
+        <Modal v-model="paying" title="صرف الرواتب" wide>
+            <Field label="تاريخ الصرف" id="pd" :error="payForm.errors.date"><input id="pd" v-model="payForm.date" type="date" :max="today" dir="ltr" class="field-input w-auto" /></Field>
+            <div class="mt-4 overflow-x-auto">
+                <table class="tbl">
+                    <thead><tr><th>الموظف</th><th>الصافي</th><th>الطريقة</th><th>من حساب</th></tr></thead>
+                    <tbody>
+                        <tr v-for="l in lines" :key="l.id">
+                            <td>{{ l.user?.name }}<p v-if="l.payout" class="text-xs text-slate-500">{{ l.payout }}</p></td>
+                            <td class="num font-semibold">{{ money(l.net) }}</td>
+                            <td><select v-model="payForm.lines[l.id].payment_method" class="field-input py-1 text-sm" @change="payForm.lines[l.id].account_id = default_accounts[payForm.lines[l.id].payment_method] ?? payForm.lines[l.id].account_id"><option v-for="(lb, k) in methods" :key="k" :value="k">{{ lb }}</option></select></td>
+                            <td><select v-model="payForm.lines[l.id].account_id" class="field-input py-1 text-sm"><option :value="null">—</option><option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }} ({{ a.currency }})</option></select></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p v-if="payForm.errors.lines || payForm.errors.run" class="field-error mt-2">{{ payForm.errors.lines || payForm.errors.run }}</p>
+            <p class="mt-3 text-xs text-slate-500">يُسجَّل مصروف معتمد واحد لكل حساب (تصنيف «رواتب وأجور»، بعملة الحساب وسعر يوم الصرف)، وتُخصم أقساط السلف منها.</p>
+            <template #footer><Btn variant="secondary" @click="paying = false">تراجع</Btn><Btn :loading="payForm.processing" @click="pay"><Banknote class="size-4" /> صرف {{ money(t.net) }}</Btn></template>
+        </Modal>
+
+        <Modal :model-value="!!noteFor" :title="noteFor === 'unpay' ? 'التراجع عن الصرف' : 'إعادة الكشف إلى مسودة'" @update:model-value="noteFor = null">
+            <Field label="السبب" id="nn" :error="noteForm.errors.note" required><textarea id="nn" v-model="noteForm.note" rows="3" class="field-input" /></Field>
+            <p v-if="noteFor === 'unpay'" class="mt-2 text-xs text-slate-500">تُلغى مصروفات الكشف في المالية ويُزال خصم السلف، ويعود الكشف معتمداً.</p>
+            <template #footer><Btn variant="secondary" @click="noteFor = null">تراجع</Btn><Btn :variant="noteFor === 'unpay' ? 'danger' : 'primary'" :loading="noteForm.processing" @click="sendNote">تأكيد</Btn></template>
+        </Modal>
+    </AppLayout>
+</template>
