@@ -23,6 +23,7 @@ const form = useForm({
     ...(props.can.salary ? {
         pay_type: e.pay_type ?? 'monthly', base_salary: e.base_salary ?? '', allowances: e.allowances ?? '',
         pay_currency: e.pay_currency ?? 'USD', hourly_cost: e.hourly_cost ?? '',
+        commission_rate: e.commission_rate ?? '', pay_method: e.pay_method ?? 'transfer', bank_name: e.bank_name ?? '', bank_account: e.bank_account ?? '', ewallet: e.ewallet ?? '',
     } : {}),
 });
 const skillsText = ref((e.skills ?? []).join('، '));
@@ -33,7 +34,8 @@ function submit() {
         ...d,
         skills: skillsText.value.split(/[،,]/).map((s) => s.trim()).filter(Boolean),
         department_id: d.department_id || null, manager_id: d.manager_id || null, vendor_id: d.vendor_id || null, work_days_from: d.work_days_from || null,
-        ...(props.can.salary ? { base_salary: d.base_salary === '' ? null : d.base_salary, allowances: d.allowances === '' ? null : d.allowances, hourly_cost: d.hourly_cost === '' ? null : d.hourly_cost } : {}),
+        ...(props.can.salary ? { base_salary: d.base_salary === '' ? null : d.base_salary, allowances: d.allowances === '' ? null : d.allowances, hourly_cost: d.hourly_cost === '' ? null : d.hourly_cost,
+            commission_rate: d.commission_rate === '' ? null : d.commission_rate } : {}),
     }));
     editing.value ? form.put(`/hr/employees/${e.id}`) : form.post('/hr/employees');
 }
@@ -108,6 +110,14 @@ function submit() {
                     <Field label="البدلات الشهرية" id="al" :error="form.errors.allowances"><input id="al" v-model="form.allowances" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
                     <Field label="العملة" id="cur"><select id="cur" v-model="form.pay_currency" class="field-input"><option v-for="c in currencies" :key="c" :value="c">{{ c }}</option></select></Field>
                     <Field label="تكلفة الساعة (USD)" id="hc" :error="form.errors.hourly_cost" hint="للربحية وتكلفة الوقت المسجل"><input id="hc" v-model="form.hourly_cost" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
+                    <Field label="عمولة المبيعات %" id="cr" :error="form.errors.commission_rate" hint="من المحصَّل فعلاً من عملائه وعقوده"><input id="cr" v-model="form.commission_rate" type="number" step="0.01" min="0" max="100" dir="ltr" class="field-input" /></Field>
+                </div>
+                <h3 class="mb-3 mt-6 text-sm font-semibold text-navy">صرف الراتب</h3>
+                <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field label="الطريقة المعتادة" id="pm" hint="تُغيَّر في كل كشف عند الحاجة"><select id="pm" v-model="form.pay_method" class="field-input"><option v-for="(l, k) in vocab.payment_methods" :key="k" :value="k">{{ l }}</option></select></Field>
+                    <Field label="البنك" id="bn" :error="form.errors.bank_name"><input id="bn" v-model="form.bank_name" class="field-input" /></Field>
+                    <Field label="رقم الحساب / IBAN" id="ba" :error="form.errors.bank_account"><input id="ba" v-model="form.bank_account" dir="ltr" class="field-input" /></Field>
+                    <Field label="المحفظة الإلكترونية" id="ew" :error="form.errors.ewallet" hint="مثل: Papara 1234…"><input id="ew" v-model="form.ewallet" dir="ltr" class="field-input" /></Field>
                 </div>
             </div>
 

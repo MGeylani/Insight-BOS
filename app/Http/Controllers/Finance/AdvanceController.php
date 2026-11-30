@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Finance;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\Advance;
+use App\Models\AdvanceRequest;
 use App\Models\AdvanceReturn;
 use App\Models\Expense;
 use App\Services\Finance\Payables;
+use App\Services\Hr\AdvanceRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,6 +39,12 @@ class AdvanceController extends Controller
             'people' => $all ? Payables::people() : [],
             'accounts' => $this->all($request, 'finance.create') ? Account::where('is_active', true)->orderBy('sort')->orderBy('name')->get(['id', 'name', 'currency']) : [],
             'filters' => $request->only('user'),
+            'requests' => AdvanceRequests::canDecide($user)
+                ? AdvanceRequest::with('user:id,name')->where('status', 'pending')->oldest()->get()->map(fn (AdvanceRequest $r) => [
+                    ...$r->only('id', 'reason', 'repay_mode', 'instalments'), 'amount' => (float) $r->amount, 'user' => $r->user?->only('id', 'name'),
+                    'created_at' => $r->created_at->toIso8601String(), 'own' => $r->user_id === $user->id,
+                ]) : [],
+            'repay_modes' => config('payroll.repay_modes'),
             'can' => ['give' => $this->all($request, 'finance.create')],
         ]);
     }
@@ -73,10 +81,36 @@ class AdvanceController extends Controller
             'date' => ['required', 'date'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'repay_mode' => ['nullable', 'in:once,instalments'],
+            'instalments' => ['nullable', 'integer', 'between:2,24'],
+            'repay_from' => ['nullable', 'date_format:Y-m'],
         ]);
+        if (! empty($data['repay_from'])) {
+            $data['repay_from'] .= '-01';
+        }
         $a = Payables::giveAdvance($data, $request->user()->id);
 
         return redirect("/finance/advances/{$a->id}")->with('success', "سُجّلت {$a->number}.");
+    }
+
+    public function approveRequest(Request $request, AdvanceRequest $advanceRequest): RedirectResponse
+    {
+        $data = $request->validate([
+            'account_id' => ['required', Rule::exists('accounts', 'id')->whereNull('deleted_at')],
+            'date' => ['required', 'date', 'before_or_equal:today'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+        $a = AdvanceRequests::approve($advanceRequest, $request->user(), (int) $data['account_id'], $data['date'], $data['note'] ?? null);
+
+        return redirect("/finance/advances/{$a->id}")->with('success', "اعتُمد الطلب وسُجّلت {$a->number}.");
+    }
+
+    public function rejectRequest(Request $request, AdvanceRequest $advanceRequest): RedirectResponse
+    {
+        $data = $request->validate(['note' => ['required', 'string', 'max:500']]);
+        AdvanceRequests::reject($advanceRequest, $request->user(), $data['note']);
+
+        return back()->with('success', 'رُفض الطلب.');
     }
 
     public function returnMoney(Request $request, Advance $advance): RedirectResponse
@@ -105,7 +139,8 @@ class AdvanceController extends Controller
     public static function row(Advance $a): array
     {
         return [
-            ...$a->only('id', 'number', 'kind', 'currency', 'status'),
+            ...$a->only('id', 'number', 'kind', 'currency', 'status', 'repay_mode', 'instalments'),
+            'repay_from' => $a->kind === 'salary_advance' ? $a->repayStart()->format('Y-m') : null,
             'date' => $a->date->toDateString(), 'amount' => (float) $a->amount,
             'spent' => $a->spent(), 'pending' => $a->pendingSpent(), 'returned' => $a->returned(), 'balance' => $a->balance(),
             'user' => $a->user?->only('id', 'name'), 'account' => $a->account?->name,

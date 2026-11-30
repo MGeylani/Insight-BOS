@@ -176,7 +176,7 @@ class Payables
 
     // ── Advances / petty cash ─────────────────────────────────────────
 
-    /** @param array<string, mixed> $data user_id, kind, account_id, date, amount, notes */
+    /** @param array<string, mixed> $data user_id, kind, account_id, date, amount, notes (+ repay_mode, instalments, repay_from for salary advances) */
     public static function giveAdvance(array $data, int $actorId): Advance
     {
         $account = Account::where('is_active', true)->findOrFail($data['account_id']);
@@ -185,6 +185,10 @@ class Payables
         return DB::transaction(function () use ($data, $account, $date, $actorId) {
             $a = new Advance([
                 ...collect($data)->only('user_id', 'kind', 'amount', 'notes')->all(),
+                // Salary advances: how payroll recovers them (at once or in instalments, from repay_from).
+                ...(($data['kind'] ?? null) === 'salary_advance'
+                    ? [...\App\Services\Hr\AdvanceRequests::repay($data), 'repay_from' => ! empty($data['repay_from']) ? Carbon::parse($data['repay_from'])->startOfMonth()->toDateString() : null]
+                    : []),
                 'account_id' => $account->id, 'currency' => $account->currency, 'fx_rate' => Expenses::rate($account->currency, $date),
                 'date' => $date->toDateString(), 'status' => 'posted', 'created_by' => $actorId,
             ]);

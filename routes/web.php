@@ -36,6 +36,7 @@ use App\Http\Controllers\Hr\ChecklistController as HrChecklistController;
 use App\Http\Controllers\Hr\EmployeeController;
 use App\Http\Controllers\Hr\HrSettingsController;
 use App\Http\Controllers\Hr\LeaveController;
+use App\Http\Controllers\Hr\PayrollController;
 use App\Http\Controllers\Hr\PrivacyController;
 use App\Http\Controllers\Hr\ReviewController;
 use App\Http\Controllers\Hr\SelfServiceController;
@@ -337,6 +338,8 @@ Route::middleware('auth')->group(function () {
         Route::get('advances/{advance}', [AdvanceController::class, 'show'])->name('advances.show');
         Route::post('advances/{advance}/return', [AdvanceController::class, 'returnMoney'])->name('advances.return');
         Route::post('advances/{advance}/reverse', [AdvanceController::class, 'reverse'])->name('advances.reverse');
+        Route::post('advance-requests/{advanceRequest}/approve', [AdvanceController::class, 'approveRequest'])->name('advance-requests.approve');
+        Route::post('advance-requests/{advanceRequest}/reject', [AdvanceController::class, 'rejectRequest'])->name('advance-requests.reject');
         Route::get('reimbursements', [ReimbursementController::class, 'index'])->name('reimbursements.index');
         Route::post('reimbursements', [ReimbursementController::class, 'store'])->name('reimbursements.store');
         Route::post('reimbursements/{reimbursement}/reverse', [ReimbursementController::class, 'reverse'])->name('reimbursements.reverse');
@@ -502,6 +505,9 @@ Route::middleware('auth')->group(function () {
         Route::post('leave/{leave}/cancel', [SelfServiceController::class, 'cancelLeave'])->name('leave.cancel');
         Route::get('work-log', [SelfServiceController::class, 'workLog'])->name('work-log');
         Route::post('work-log', [SelfServiceController::class, 'saveWorkLog'])->name('work-log.save');
+        Route::get('advances', [SelfServiceController::class, 'advances'])->name('advances');
+        Route::post('advances', [SelfServiceController::class, 'storeAdvanceRequest'])->name('advances.request');
+        Route::post('advance-requests/{advanceRequest}/cancel', [SelfServiceController::class, 'cancelAdvanceRequest'])->name('advances.cancel');
     });
     Route::get('privacy', [PrivacyController::class, 'show'])->name('privacy');
     Route::post('privacy/ack', [PrivacyController::class, 'acknowledge'])->name('privacy.ack');
@@ -510,7 +516,11 @@ Route::middleware('auth')->group(function () {
 
     // Human resources. Own record and checklist items open without hr.view (checked in the controllers).
     Route::prefix('hr')->name('hr.')->group(function () {
-        Route::get('/', fn () => redirect(request()->user()->hasPermission('hr.view') ? '/hr/employees' : '/hr/leaves'))->name('home');
+        Route::get('/', fn () => redirect(match (true) {
+            request()->user()->hasPermission('hr.view') => '/hr/employees',
+            request()->user()->hasPermission('payroll.view') && ! request()->user()->hasPermission('hr.approve_leave') => '/hr/payroll',
+            default => '/hr/leaves',
+        }))->name('home');
         Route::get('leaves', [LeaveController::class, 'index'])->name('leaves');
         // Reviews: everyone sees their own; managers and HR their team's (checked in Reviews).
         Route::get('reviews', [ReviewController::class, 'index'])->name('reviews');
@@ -534,6 +544,31 @@ Route::middleware('auth')->group(function () {
         Route::get('me', [EmployeeController::class, 'me'])->name('me');
         Route::get('employees/{employee}', [EmployeeController::class, 'show'])->whereNumber('employee')->name('employees.show');
         Route::post('checklist-items/{item}/toggle', [HrChecklistController::class, 'toggle'])->name('checklists.toggle');
+        // Payroll (phase 9). Bonuses also come from a person's manager (checked in Payroll::canAdjust).
+        Route::post('payroll/adjustments', [PayrollController::class, 'storeAdjustment'])->name('payroll.adjustments.store');
+        Route::delete('payroll/adjustments/{adjustment}', [PayrollController::class, 'destroyAdjustment'])->name('payroll.adjustments.destroy');
+        Route::put('payroll/lines/{line}', [PayrollController::class, 'updateLine'])->name('payroll.lines.update');
+        Route::middleware('can:payroll.view')->group(function () {
+            Route::get('payroll', [PayrollController::class, 'index'])->name('payroll.index');
+            Route::get('payroll/{month}', [PayrollController::class, 'show'])->where('month', '\\d{4}-\\d{2}')->name('payroll.show');
+        });
+        Route::middleware('can:payroll.prepare')->group(function () {
+            Route::post('payroll', [PayrollController::class, 'store'])->name('payroll.store');
+            Route::post('payroll/{run}/rebuild', [PayrollController::class, 'rebuild'])->name('payroll.rebuild');
+            Route::post('payroll/{run}/submit', [PayrollController::class, 'submit'])->name('payroll.submit');
+            Route::delete('payroll/{run}', [PayrollController::class, 'destroy'])->name('payroll.destroy');
+            Route::put('payroll/items/{item}', [PayrollController::class, 'updateItem'])->name('payroll.items.update');
+            Route::post('payroll/items/{item}/reset', [PayrollController::class, 'resetItem'])->name('payroll.items.reset');
+        });
+        Route::middleware('can:payroll.approve')->group(function () {
+            Route::post('payroll/{run}/approve', [PayrollController::class, 'approve'])->name('payroll.approve');
+            Route::post('payroll/{run}/reopen', [PayrollController::class, 'reopen'])->name('payroll.reopen');
+            Route::put('payroll-settings', [PayrollController::class, 'settings'])->name('payroll.settings');
+        });
+        Route::middleware('can:payroll.pay')->group(function () {
+            Route::post('payroll/{run}/pay', [PayrollController::class, 'pay'])->name('payroll.pay');
+            Route::post('payroll/{run}/unpay', [PayrollController::class, 'unpay'])->name('payroll.unpay');
+        });
         Route::middleware('can:hr.view')->group(function () {
             Route::get('employees', [EmployeeController::class, 'index'])->name('employees.index');
             Route::get('structure', [StructureController::class, 'index'])->name('structure');

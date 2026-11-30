@@ -121,6 +121,8 @@ class EmployeeController extends Controller
                     'pay_type' => $employee->pay_type, 'base_salary' => $employee->base_salary !== null ? (float) $employee->base_salary : null,
                     'allowances' => $employee->allowances !== null ? (float) $employee->allowances : null, 'pay_currency' => $employee->pay_currency,
                     'hourly_cost' => $employee->hourly_cost !== null ? (float) $employee->hourly_cost : null,
+                    'commission_rate' => $employee->commission_rate !== null ? (float) $employee->commission_rate : null,
+                    'pay_method' => $employee->pay_method, 'payout' => $employee->payout(),
                 ] : null,
                 'month_minutes' => (int) (clone $month)->sum('minutes'),
                 'assets' => \App\Services\Assets\Assets::heldBy($u->id),
@@ -136,6 +138,12 @@ class EmployeeController extends Controller
                 ]),
             ]),
             'files' => $employee->isVisibleTo($user) && $user->hasPermission('hr.view') ? Attachments::payload($employee, $user) : null,
+            // Bonuses: the person's manager or payroll (never for oneself); what they added in the last months.
+            'bonuses' => ($bonus = $employee->employment_type !== 'freelancer' && \App\Services\Hr\Payroll::canAdjust($user, $u->id))
+                ? \App\Models\PayrollAdjustment::with('creator:id,name')->where('user_id', $u->id)->whereDate('period', '>=', today()->startOfMonth()->subMonthsNoOverflow(2))
+                    ->when(! $user->hasPermission('payroll.prepare'), fn ($q) => $q->where('created_by', $user->id))->latest('period')->latest('id')->get()
+                    ->map(fn ($a) => [...$a->only('id', 'kind', 'reason'), 'amount' => (float) $a->amount, 'month' => $a->period->format('Y-m'), 'by' => $a->creator?->name])
+                : null,
             'vocab' => self::vocab(),
             'can' => [
                 'edit' => $canEdit,
@@ -143,6 +151,7 @@ class EmployeeController extends Controller
                 'users' => $user->hasPermission('users.manage'),
                 'checklists' => $canEdit,
                 'terminate' => $canEdit && $user->permissionScope('hr.edit') === 'all' && $u->id !== $user->id,
+                'bonus' => $bonus,
             ],
         ]);
     }
@@ -166,6 +175,8 @@ class EmployeeController extends Controller
                 ...($salary ? [
                     'pay_type' => $employee->pay_type, 'base_salary' => $employee->base_salary, 'allowances' => $employee->allowances,
                     'pay_currency' => $employee->pay_currency, 'hourly_cost' => $employee->hourly_cost,
+                    'commission_rate' => $employee->commission_rate, 'pay_method' => $employee->pay_method,
+                    'bank_name' => $employee->bank_name, 'bank_account' => $employee->bank_account, 'ewallet' => $employee->ewallet,
                 ] : []),
             ],
         ]);
@@ -212,6 +223,7 @@ class EmployeeController extends Controller
             'types' => config('hr.employment_types'),
             'statuses' => config('hr.statuses'),
             'pay_types' => config('hr.pay_types'),
+            'payment_methods' => config('payroll.payment_methods'),
             'owners' => config('hr.checklist_owners'),
         ];
     }
@@ -256,6 +268,11 @@ class EmployeeController extends Controller
             'allowances' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'pay_currency' => ['nullable', 'exists:currencies,code'],
             'hourly_cost' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'commission_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'pay_method' => ['nullable', Rule::in(array_keys(config('payroll.payment_methods')))],
+            'bank_name' => ['nullable', 'string', 'max:120'],
+            'bank_account' => ['nullable', 'string', 'max:120'],
+            'ewallet' => ['nullable', 'string', 'max:160'],
             'own_days' => ['boolean'],
             'work_days_from' => ['nullable', 'date'],
             'vendor_id' => ['nullable', 'exists:vendors,id'],
@@ -264,7 +281,8 @@ class EmployeeController extends Controller
             'capacity_hours' => ['nullable', 'numeric', 'min:0', 'max:24'],
         ]);
         $profile = array_intersect_key($d, array_flip(['job_title', 'department_id', 'manager_id', 'employment_type', 'hire_date', 'work_location',
-            'personal_email', 'address', 'emergency_name', 'emergency_phone', 'notes', 'base_salary', 'allowances', 'hourly_cost']));
+            'personal_email', 'address', 'emergency_name', 'emergency_phone', 'notes', 'base_salary', 'allowances', 'hourly_cost',
+            'commission_rate', 'pay_method', 'bank_name', 'bank_account', 'ewallet']));
         // A contractor is paid through a vendor; other people have none.
         if ($request->has('vendor_id') || ($d['employment_type'] ?? null) !== 'freelancer') {
             $profile['vendor_id'] = ($d['employment_type'] ?? null) === 'freelancer' ? ($d['vendor_id'] ?? null) : null;

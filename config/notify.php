@@ -37,15 +37,15 @@ return [
         ],
         'approvals' => [
             'label' => 'بانتظار اعتمادي',
-            'hint' => 'طلبات الإجازة والمصروفات وجداول الساعات التي تعتمدها.',
+            'hint' => 'طلبات الإجازة والمصروفات وجداول الساعات وكشوف الرواتب وطلبات السلف التي تعتمدها.',
             'default' => 'mail',
-            'kinds' => ['hr.leave_requested', 'finance.expense_submitted', 'timesheet.submitted'],
+            'kinds' => ['hr.leave_requested', 'finance.expense_submitted', 'timesheet.submitted', 'payroll.submitted', 'payroll.advance_requested'],
         ],
         'mine' => [
             'label' => 'قرارات طلباتي',
             'hint' => 'اعتماد أو رفض إجازتك ومصروفك وجدول ساعاتك، تقييم أدائك، العهد المسلّمة لك.',
             'default' => 'mail',
-            'kinds' => ['hr.leave_decided', 'finance.expense_decided', 'timesheet.approve', 'timesheet.reject', 'timesheet.reopen', 'assets.assigned'],
+            'kinds' => ['hr.leave_decided', 'finance.expense_decided', 'timesheet.approve', 'timesheet.reject', 'timesheet.reopen', 'assets.assigned', 'payroll.advance_decided'],
             'prefixes' => ['hr.review'],
         ],
         'tasks' => [
@@ -68,9 +68,9 @@ return [
         ],
         'finance' => [
             'label' => 'المالية',
-            'hint' => 'الفواتير المتأخرة، مسودات العقود الشهرية، تنبيهات الميزانيات.',
+            'hint' => 'الفواتير المتأخرة، مسودات العقود الشهرية، تنبيهات الميزانيات، الرواتب الجاهزة للصرف.',
             'default' => 'app',
-            'prefixes' => ['finance.'],
+            'prefixes' => ['finance.', 'payroll.'],
         ],
         'sales' => [
             'label' => 'تذكيرات المبيعات',

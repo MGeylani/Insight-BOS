@@ -163,7 +163,7 @@ class LaunchTest extends TestCase
             ->where('guide', fn ($g) => collect($g)->pluck('key')->all() === ['everyone', 'creative']));
         $fin = $this->userWith(['finance.view' => 'all']);
         $this->assertSame(['everyone', 'finance'], array_column(Guide::for($fin), 'key'));
-        $this->assertCount(6, Guide::for($this->admin()));
+        $this->assertCount(7, Guide::for($this->admin()));
         // The printed guide in docs/ is the same text.
         $this->assertSame(Guide::markdown(), file_get_contents(base_path('docs/GUIDE.md')));
     }

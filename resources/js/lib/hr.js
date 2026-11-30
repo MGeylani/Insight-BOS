@@ -27,3 +27,5 @@ export const ratingLabels = { 1: 'دون المتوقع', 2: 'يحتاج تحس�
 
 export const assetTone = { available: 'green', assigned: 'navy', maintenance: 'amber', disposed: 'slate' };
 export const conditionTone = { new: 'sky', good: 'green', fair: 'amber', damaged: 'red' };
+
+export const payrollTone = { draft: 'slate', review: 'amber', approved: 'sky', paid: 'green' };
