@@ -157,6 +157,13 @@ class HrEmployeeTest extends TestCase
         $e = $this->newEmployee($hr);
         $this->actingAs($hr)->post("/hr/employees/{$e->id}/terminate", ['end_date' => '2026-12-31', 'reason' => 'استقالة'])->assertSessionHasNoErrors();
         $e->refresh();
+        // They work through their last day; the login stops the morning after it.
+        $this->assertSame('offboarding', $e->status);
+        $this->assertTrue($e->user->is_active);
+        $this->assertSame(0, \App\Services\Hr\Employees::offboardDue());
+        $this->travelTo('2027-01-01 00:20');
+        $this->assertSame(1, \App\Services\Hr\Employees::offboardDue());
+        $e->refresh();
         $this->assertSame('left', $e->status);
         $this->assertFalse($e->user->is_active);
         $this->actingAs($hr)->get('/hr/employees')->assertInertia(fn (Assert $p) => $p->where('employees', fn ($rows) => ! collect($rows)->contains('id', $e->id)));

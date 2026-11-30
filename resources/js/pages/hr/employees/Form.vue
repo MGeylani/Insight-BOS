@@ -7,7 +7,7 @@ import Btn from '@/components/Btn.vue';
 import Field from '@/components/Field.vue';
 import Toggle from '@/components/Toggle.vue';
 
-const props = defineProps({ employee: Object, departments: Array, people: Array, currencies: Array, vocab: Object, can: Object });
+const props = defineProps({ employee: Object, departments: Array, people: Array, currencies: Array, vocab: Object, can: Object, vendors: { type: Array, default: () => [] } });
 const e = props.employee ?? {};
 const editing = computed(() => Boolean(props.employee));
 
@@ -19,6 +19,7 @@ const form = useForm({
     personal_email: e.personal_email ?? '', address: e.address ?? '', emergency_name: e.emergency_name ?? '', emergency_phone: e.emergency_phone ?? '',
     skills: e.skills ?? [], notes: e.notes ?? '',
     own_days: e.own_days ?? false, work_days: e.work_days ?? [0, 1, 2, 3, 4], capacity_hours: e.capacity_hours ?? 8,
+    work_days_from: e.work_days_from ?? '', vendor_id: e.vendor_id ?? '',
     ...(props.can.salary ? {
         pay_type: e.pay_type ?? 'monthly', base_salary: e.base_salary ?? '', allowances: e.allowances ?? '',
         pay_currency: e.pay_currency ?? 'USD', hourly_cost: e.hourly_cost ?? '',
@@ -31,7 +32,7 @@ function submit() {
     form.transform((d) => ({
         ...d,
         skills: skillsText.value.split(/[،,]/).map((s) => s.trim()).filter(Boolean),
-        department_id: d.department_id || null, manager_id: d.manager_id || null,
+        department_id: d.department_id || null, manager_id: d.manager_id || null, vendor_id: d.vendor_id || null, work_days_from: d.work_days_from || null,
         ...(props.can.salary ? { base_salary: d.base_salary === '' ? null : d.base_salary, allowances: d.allowances === '' ? null : d.allowances, hourly_cost: d.hourly_cost === '' ? null : d.hourly_cost } : {}),
     }));
     editing.value ? form.put(`/hr/employees/${e.id}`) : form.post('/hr/employees');
@@ -57,6 +58,9 @@ function submit() {
                         <select id="mgr" v-model="form.manager_id" class="field-input"><option value="">—</option><option v-for="p in people.filter((p) => p.id !== e.user_id)" :key="p.id" :value="p.id">{{ p.name }}</option></select>
                     </Field>
                     <Field label="نوع التوظيف" id="type"><select id="type" v-model="form.employment_type" class="field-input"><option v-for="(l, k) in vocab.types" :key="k" :value="k">{{ l }}</option></select></Field>
+                    <Field v-if="form.employment_type === 'freelancer'" label="المورد في المالية" id="vend" :error="form.errors.vendor_id" hint="المتعاقد يُدفع له كمورد، ولا حضور ولا إجازات ولا تأخير له.">
+                        <select id="vend" v-model="form.vendor_id" class="field-input"><option value="">—</option><option v-for="v in vendors" :key="v.id" :value="v.id">{{ v.name }}</option></select>
+                    </Field>
                     <Field label="تاريخ المباشرة" id="hd" :error="form.errors.hire_date"><input id="hd" v-model="form.hire_date" type="date" class="field-input" /></Field>
                     <Field label="مكان العمل" id="loc" hint="المكتب، عن بعد، مدينة…"><input id="loc" v-model="form.work_location" class="field-input" /></Field>
                     <Field label="المهارات" id="sk" hint="افصل بينها بفاصلة" class="sm:col-span-2 lg:col-span-3"><input id="sk" v-model="skillsText" placeholder="مونتاج، تصوير، موشن، كتابة محتوى" class="field-input" /></Field>
@@ -74,6 +78,9 @@ function submit() {
                     <Toggle v-model="form.own_days" label="أيام دوام خاصة" />
                     <Field label="ساعات العمل اليومية (لضغط العمل)" id="ch" :error="form.errors.capacity_hours"><input id="ch" v-model="form.capacity_hours" type="number" step="0.5" min="0" max="24" class="field-input w-28" /></Field>
                 </div>
+                <Field v-if="editing" label="يسري تغيير الأيام من" id="wdf" class="mt-3 max-w-xs" :error="form.errors.work_days_from" hint="الأيام السابقة لهذا التاريخ تبقى على ما كانت عليه (للحضور والتأخير والغياب).">
+                    <input id="wdf" v-model="form.work_days_from" type="date" class="field-input" />
+                </Field>
                 <div v-if="form.own_days" class="mt-3 flex flex-wrap gap-2">
                     <label v-for="(n, i) in ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']" :key="i" class="flex cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-sm" :class="form.work_days.includes(i) ? 'border-brand text-navy' : 'border-slate-200 text-slate-400'">
                         <input v-model="form.work_days" type="checkbox" :value="i" class="hidden" />{{ n }}

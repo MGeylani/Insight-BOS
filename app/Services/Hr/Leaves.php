@@ -84,6 +84,9 @@ class Leaves
     /** @param array{leave_type_id: int, starts_on: string, ends_on?: ?string, half_day?: bool, start_time?: ?string, end_time?: ?string, reason?: ?string} $data */
     public static function request(User $user, array $data, User $by): LeaveRequest
     {
+        if (! $user->keepsHours()) {
+            throw ValidationException::withMessages(['leave_type_id' => 'المتعاقدون خارج نظام الإجازات.']);
+        }
         $type = LeaveType::where('is_active', true)->findOrFail($data['leave_type_id']);
         $from = Carbon::parse($data['starts_on']);
         if ($type->unit === 'hour') {
@@ -103,6 +106,11 @@ class Leaves
         if ($type->period === 'monthly' && $from->format('Y-m') !== $to->format('Y-m')) {
             throw ValidationException::withMessages(['ends_on' => "رصيد «{$type->name}» شهري؛ قسّم الطلب على الأشهر."]);
         }
+        // Where the half day sits: start of the day, its end, or a set time.
+        $part = $half ? (in_array($data['half_part'] ?? null, ['start', 'end', 'time'], true) ? $data['half_part'] : 'start') : null;
+        if ($part === 'time' && (empty($data['start_time']) || empty($data['end_time']) || $data['end_time'] <= $data['start_time'])) {
+            throw ValidationException::withMessages(['start_time' => 'حدّد وقت بداية ونهاية نصف اليوم.']);
+        }
         $days = self::workingDays($user, $from, $to);
         if ($days === 0) {
             throw ValidationException::withMessages(['starts_on' => 'لا أيام عمل في هذه الفترة.']);
@@ -119,7 +127,8 @@ class Leaves
         }
 
         $r = LeaveRequest::create([
-            'user_id' => $user->id, 'leave_type_id' => $type->id, 'starts_on' => $from, 'ends_on' => $to, 'half_day' => $half,
+            'user_id' => $user->id, 'leave_type_id' => $type->id, 'starts_on' => $from, 'ends_on' => $to, 'half_day' => $half, 'half_part' => $part,
+            'start_time' => $part === 'time' ? $data['start_time'] : null, 'end_time' => $part === 'time' ? $data['end_time'] : null,
             'days' => $days, 'reason' => $data['reason'] ?? null, 'status' => 'pending', 'created_by' => $by->id,
         ]);
         ActivityLogger::log('hr.leave_requested', $user, "طلب {$type->name} ({$days} يوم) من {$from->toDateString()}");

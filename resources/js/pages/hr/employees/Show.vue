@@ -69,7 +69,12 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
                         <div><dt class="text-xs text-slate-500">تاريخ المباشرة</dt><dd class="num mt-0.5 font-medium">{{ e.hire_date || '—' }}</dd></div>
                         <div><dt class="text-xs text-slate-500">مكان العمل</dt><dd class="mt-0.5 font-medium">{{ e.work_location || '—' }}</dd></div>
                         <div><dt class="text-xs text-slate-500">ساعات اليوم</dt><dd class="num mt-0.5 font-medium">{{ e.user.capacity_hours }} ساعة</dd></div>
-                        <div><dt class="text-xs text-slate-500">أيام الدوام</dt><dd class="mt-0.5 font-medium">{{ e.user.work_days.map((d) => days[d]).join('، ') }} <span class="text-xs font-normal text-slate-400">{{ e.user.own_days ? '(خاصة)' : '(جدول الشركة)' }}</span></dd></div>
+                        <div><dt class="text-xs text-slate-500">أيام الدوام</dt><dd class="mt-0.5 font-medium">{{ e.user.work_days.map((d) => days[d]).join('، ') }} <span class="text-xs font-normal text-slate-400">{{ e.user.own_days ? '(خاصة)' : '(جدول الشركة)' }}</span>
+                            <ul v-if="e.user.day_schedules?.length > 1" class="mt-1 space-y-0.5 text-xs font-normal text-slate-500">
+                                <li v-for="s in e.user.day_schedules" :key="s.from">من <span class="num">{{ s.from }}</span>: {{ s.days.length ? s.days.map((d) => days[d]).join('، ') : 'جدول الشركة' }}</li>
+                            </ul></dd></div>
+                        <div v-if="e.user.contractor"><dt class="text-xs text-slate-500">متعاقد · المورد في المالية</dt><dd class="mt-0.5 font-medium">
+                            <a v-if="e.user.vendor" :href="`/finance/vendors/${e.user.vendor.id}`" class="text-brand hover:underline">{{ e.user.vendor.name }}</a><span v-else class="text-amber-700">غير مربوط بمورد</span></dd></div>
                         <div v-if="e.personal_email"><dt class="text-xs text-slate-500">البريد الشخصي</dt><dd class="mt-0.5 font-medium" dir="ltr">{{ e.personal_email }}</dd></div>
                         <div v-if="e.address"><dt class="text-xs text-slate-500">العنوان</dt><dd class="mt-0.5 font-medium">{{ e.address }}</dd></div>
                         <div v-if="e.emergency_name || e.emergency_phone"><dt class="text-xs text-slate-500">جهة الطوارئ</dt><dd class="mt-0.5 font-medium">{{ e.emergency_name }} <span dir="ltr">{{ e.emergency_phone }}</span></dd></div>
@@ -173,7 +178,7 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
 
         <Modal v-model="leaving" title="إنهاء الخدمة">
             <p v-if="e.assets?.length" class="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">في عهدته {{ e.assets.length }} أصل؛ استلمها قبل إنهاء الخدمة.</p>
-            <p class="mb-4 text-sm text-slate-600">يُسجَّل آخر يوم عمل ويُوقف دخوله إلى النظام. تبقى سجلاته ومهامه. أنشئ «قائمة مغادرة» لتتبع تسليم العهد والحسابات.</p>
+            <p class="mb-4 text-sm text-slate-600">يُسجَّل آخر يوم عمل، ويبقى دخوله إلى النظام حتى نهاية ذلك اليوم ثم يتوقف تلقائياً صباح اليوم التالي. تبقى سجلاته ومهامه. أنشئ «قائمة مغادرة» لتتبع تسليم العهد والحسابات.</p>
             <div class="grid gap-4">
                 <Field label="آخر يوم عمل" id="ed" :error="leave.errors.end_date" required><input id="ed" v-model="leave.end_date" type="date" class="field-input" /></Field>
                 <Field label="السبب" id="rs" :error="leave.errors.reason" required><input id="rs" v-model="leave.reason" class="field-input" placeholder="استقالة، انتهاء عقد، …" /></Field>

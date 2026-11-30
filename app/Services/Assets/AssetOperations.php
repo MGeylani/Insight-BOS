@@ -99,11 +99,48 @@ class AssetOperations
         $m->update(['status' => 'cancelled']);
     }
 
-    /** Move the renewal date one cycle forward (after paying it). */
-    public static function renew(Subscription $s): void
+    /**
+     * Renew: the date moves one cycle forward (or to $data['period_end']) and the renewal is logged with what it cost,
+     * optionally tied to the expense that paid it.
+     *
+     * @param  array{cost?: mixed, currency?: ?string, period_end?: ?string, expense_id?: ?int, note?: ?string}  $data
+     */
+    public static function renew(Subscription $s, array $data = [], ?User $by = null): \App\Models\SubscriptionRenewal
     {
-        $s->update(['renews_on' => $s->cycle === 'yearly' ? $s->renews_on->copy()->addYearNoOverflow() : $s->renews_on->copy()->addMonthNoOverflow()]);
-        ActivityLogger::log('assets.subscription_renewed', null, "تجديد الاشتراك {$s->name} حتى {$s->renews_on->toDateString()}");
+        $from = $s->renews_on->copy();
+        $to = ! empty($data['period_end']) ? \Illuminate\Support\Carbon::parse($data['period_end'])
+            : ($s->cycle === 'yearly' ? $from->copy()->addYearNoOverflow() : $from->copy()->addMonthNoOverflow());
+        if ($to->lte($from)) {
+            throw ValidationException::withMessages(['period_end' => 'نهاية الفترة بعد موعد التجديد الحالي.']);
+        }
+
+        return DB::transaction(function () use ($s, $data, $by, $from, $to) {
+            $r = \App\Models\SubscriptionRenewal::create([
+                'subscription_id' => $s->id, 'period_start' => $from, 'period_end' => $to,
+                'cost' => isset($data['cost']) && $data['cost'] !== '' ? (float) $data['cost'] : (float) $s->cost,
+                'currency' => $data['currency'] ?? $s->currency, 'expense_id' => $data['expense_id'] ?? null,
+                'note' => $data['note'] ?? null, 'created_by' => $by?->id,
+            ]);
+            $s->update(['renews_on' => $to]);
+            ActivityLogger::log('assets.subscription_renewed', null, "تجديد الاشتراك {$s->name} حتى {$to->toDateString()}");
+
+            return $r;
+        });
+    }
+
+    /** Undo the latest renewal: the renewal date goes back to what it was. Earlier ones cannot be removed before it. */
+    public static function deleteRenewal(\App\Models\SubscriptionRenewal $r): void
+    {
+        $s = $r->subscription;
+        $latest = \App\Models\SubscriptionRenewal::where('subscription_id', $r->subscription_id)->orderByDesc('period_end')->orderByDesc('id')->first();
+        if (! $latest || $latest->id !== $r->id) {
+            throw ValidationException::withMessages(['renewal' => 'احذف التجديد الأحدث أولاً.']);
+        }
+        DB::transaction(function () use ($r, $s) {
+            $s?->update(['renews_on' => $r->period_start, 'reminded_for' => null]);
+            $r->delete();
+        });
+        ActivityLogger::log('assets.subscription_renewal_deleted', null, 'حذف تجديد الاشتراك '.($s?->name ?? '').' (عاد الموعد إلى '.$r->period_start->toDateString().')');
     }
 
     /** Monthly and yearly totals of active subscriptions, in USD at today's rates. @return array{monthly_usd: float, yearly_usd: float} */

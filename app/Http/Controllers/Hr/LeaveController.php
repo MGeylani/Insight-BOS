@@ -23,7 +23,7 @@ class LeaveController extends Controller
     {
         $user = $request->user();
         abort_unless($user->hasPermission('hr.view') || $user->hasPermission('hr.approve_leave'), 403);
-        $people = Employees::visibleUsers($user, ['hr.view', 'hr.approve_leave']);
+        $people = Employees::visibleUsers($user, ['hr.view', 'hr.approve_leave'], true);
         $ids = $people->pluck('id');
         // The calendar may look ahead (planning), unlike the attendance pages.
         $m = (string) $request->query('month');

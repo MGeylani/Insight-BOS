@@ -27,6 +27,11 @@ class Subscription extends Model
         return $this->belongsTo(User::class, 'owner_id');
     }
 
+    public function renewals(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(SubscriptionRenewal::class)->orderByDesc('period_end')->orderByDesc('id');
+    }
+
     /** Cost per month in its own currency. */
     public function monthly(): float
     {

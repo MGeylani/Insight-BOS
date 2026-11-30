@@ -32,7 +32,7 @@ class Employees
      * @param  list<string>  $perms
      * @return \Illuminate\Support\Collection<int, User>
      */
-    public static function visibleUsers(User $user, array $perms = ['hr.view']): \Illuminate\Support\Collection
+    public static function visibleUsers(User $user, array $perms = ['hr.view'], bool $hoursOnly = false): \Illuminate\Support\Collection
     {
         self::syncMissing();
         $ids = collect();
@@ -43,7 +43,9 @@ class Employees
         }
 
         return User::whereIn('id', $ids->unique())->where('is_guest', false)
-            ->whereIn('id', Employee::where('status', '!=', 'left')->select('user_id'))
+            ->whereIn('id', Employee::where('status', '!=', 'left')
+                // Attendance and leave pages: contractors keep no working hours.
+                ->when($hoursOnly, fn ($q) => $q->where(fn ($w) => $w->whereNull('employment_type')->orWhere('employment_type', '!=', 'freelancer')))->select('user_id'))
             ->orderBy('name')->get(['id', 'name', 'capacity_hours', 'work_days', 'last_seen_at']);
     }
 
@@ -64,8 +66,11 @@ class Employees
                 'name' => $account['name'], 'email' => $account['email'], 'phone' => $account['phone'] ?? null,
                 'password' => Str::password(24), 'is_active' => $canLogin,
             ]);
-            if (array_key_exists('work_days', $account) || array_key_exists('capacity_hours', $account)) {
-                $user->forceFill(array_intersect_key($account, array_flip(['work_days', 'capacity_hours'])))->save();
+            if (array_key_exists('capacity_hours', $account)) {
+                $user->forceFill(['capacity_hours' => $account['capacity_hours']])->save();
+            }
+            if (! empty($account['work_days'])) {
+                Schedule::setUserDays($user, $account['work_days'], $account['work_days_from'] ?? ($profile['hire_date'] ?? null), $by->id);
             }
             $e = Employee::create($profile + [
                 'user_id' => $user->id,
@@ -94,11 +99,19 @@ class Employees
             }
             $user = $e->user;
             $user->fill(array_intersect_key($account, array_flip(['name', 'email', 'phone'])));
-            if (array_key_exists('work_days', $account) || array_key_exists('capacity_hours', $account)) {
-                $user->forceFill(array_intersect_key($account, array_flip(['work_days', 'capacity_hours'])));
+            if (array_key_exists('capacity_hours', $account)) {
+                $user->forceFill(['capacity_hours' => $account['capacity_hours']]);
             }
             $userChanges = $user->isDirty() ? $user->getDirty() : [];
             $user->save();
+            // Own working days are dated: the change applies from the given day, earlier days keep what they had.
+            if (array_key_exists('work_days', $account)) {
+                $before = $user->work_days;
+                Schedule::setUserDays($user, $account['work_days'], $account['work_days_from'] ?? null, auth()->id());
+                if ($before != $user->work_days) {
+                    $userChanges['work_days'] = $user->work_days;
+                }
+            }
             $e->fill($profile)->save();
             $changes = ActivityLogger::diff($e);
             foreach (array_keys($userChanges) as $k) {
@@ -175,10 +188,32 @@ class Employees
             throw ValidationException::withMessages(['end_date' => 'أزل صفة المدير العام عن الحساب أولاً.']);
         }
         DB::transaction(function () use ($e, $endDate, $reason) {
-            $e->update(['status' => 'left', 'end_date' => $endDate, 'end_reason' => $reason]);
-            $e->user->update(['is_active' => false]);
-            ActivityLogger::log('hr.employee_left', $e, "انتهاء خدمة {$e->user->name}", ['end_date' => $endDate, 'reason' => $reason]);
+            // The person works through their last day: the account stops the morning after it (hr:offboard, daily).
+            $past = Carbon::parse($endDate)->lt(today());
+            $e->update(['status' => $past ? 'left' : 'offboarding', 'end_date' => $endDate, 'end_reason' => $reason]);
+            if ($past) {
+                $e->user->update(['is_active' => false]);
+            }
+            ActivityLogger::log('hr.employee_left', $e, ($past ? 'انتهاء خدمة ' : 'تحديد آخر يوم عمل لـ ')."{$e->user->name}", ['end_date' => $endDate, 'reason' => $reason]);
         });
+    }
+
+    /** Daily, in the morning: people whose last day has passed leave, and their login stops. */
+    public static function offboardDue(): int
+    {
+        $n = 0;
+        foreach (Employee::with('user')->where('status', '!=', 'left')->whereNotNull('end_date')->whereDate('end_date', '<', today())->get() as $e) {
+            if (! $e->user || $e->user->is_super_admin) {
+                continue;
+            }
+            $e->update(['status' => 'left']);
+            $e->user->update(['is_active' => false]);
+            \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $e->user_id)->delete();
+            ActivityLogger::log('hr.employee_left', $e, "انتهت خدمة {$e->user->name} وأُوقف دخوله");
+            $n++;
+        }
+
+        return $n;
     }
 
     public static function reinstate(Employee $e): void
