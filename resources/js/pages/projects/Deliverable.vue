@@ -26,14 +26,15 @@ const src = (id) => `/attachments/${id}/inline`;
 const errors = computed(() => Object.entries(page.props.errors ?? {}).filter(([k]) => !['body', 'parent_id'].includes(k)).map(([, v]) => v));
 const open = computed(() => ['draft', 'sent', 'changes'].includes(d.value.status));
 const latestId = computed(() => d.value.file?.id);
-const unsentLatest = computed(() => latestId.value && latestId.value !== d.value.sent_attachment_id);
+const unsentLatest = computed(() => latestId.value && d.value.file.version !== d.value.sent_version);
 const keep = { preserveScroll: true };
 
 const fileInput = ref(null);
 const progress = ref(null);
 const upload = (e) => {
-    const f = e.target.files[0];
-    if (f) router.post(`${base.value}/files`, { file: f }, { forceFormData: true, onProgress: (p) => (progress.value = p?.percentage ?? null), onFinish: () => { progress.value = null; e.target.value = ''; } });
+    // Several files at once are one version (a carousel). They join the version being prepared, or start the next one once it was sent.
+    const f = Array.from(e.target.files ?? []);
+    if (f.length) router.post(`${base.value}/files`, { files: f }, { forceFormData: true, onProgress: (p) => (progress.value = p?.percentage ?? null), onFinish: () => { progress.value = null; e.target.value = ''; } });
 };
 const withLink = ref(props.portalUsers === 0);
 const send = () => router.post(`${base.value}/send`, { link: withLink.value }, keep);
@@ -63,8 +64,8 @@ const save = () => f.put(base.value, { ...keep, onSuccess: () => (editing.value 
             <template #actions>
                 <Badge :tone="deliverableTone[d.status]">{{ statuses[d.status] }}</Badge>
                 <template v-if="can.edit && open">
-                    <input ref="fileInput" type="file" class="hidden" @change="upload" />
-                    <Btn variant="secondary" @click="fileInput.click()"><Upload class="size-4" /> {{ d.file ? 'نسخة جديدة' : 'رفع الملف' }}</Btn>
+                    <input ref="fileInput" type="file" multiple class="hidden" @change="upload" />
+                    <Btn variant="secondary" @click="fileInput.click()"><Upload class="size-4" /> {{ !d.file ? 'رفع الملفات' : unsentLatest ? `إضافة ملفات إلى ن${d.file.version}` : 'نسخة جديدة' }}</Btn>
                     <Btn variant="ghost" title="تعديل" @click="edit"><Pencil class="size-4" /></Btn>
                 </template>
                 <Btn v-if="can.reopen && d.status === 'approved'" variant="secondary" @click="reopen"><RotateCcw class="size-4" /> إعادة فتح</Btn>
@@ -77,7 +78,7 @@ const save = () => f.put(base.value, { ...keep, onSuccess: () => (editing.value 
 
         <div class="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_20rem]">
             <div>
-                <ReviewBoard v-if="board" :board="board" :base="base" :src="src" />
+                <ReviewBoard v-if="board" :board="board" :base="base" :src="src" :remove-base="can.edit ? `${base}/files` : null" />
                 <div v-else class="card p-10 text-center text-sm text-slate-500">ارفع ملف التسليم (صورة، فيديو، PDF أو أي ملف) ليراجعه العميل.</div>
             </div>
 
@@ -86,13 +87,13 @@ const save = () => f.put(base.value, { ...keep, onSuccess: () => (editing.value 
                     <h3 class="font-semibold text-navy">الإرسال للعميل</h3>
                     <p v-if="!d.file" class="text-sm text-slate-500">ارفع الملف أولاً.</p>
                     <template v-else-if="d.status !== 'sent' || unsentLatest">
-                        <p class="text-sm text-slate-600">تُرسل النسخة ن{{ d.file.version }} وتظهر في بوابة العميل<template v-if="portalUsers"> (<span class="num">{{ portalUsers }}</span> حساب)</template>.</p>
+                        <p class="text-sm text-slate-600">تُرسل النسخة ن{{ d.file.version }} (<span class="num">{{ d.files_count }}</span> ملف) وتظهر في بوابة العميل<template v-if="portalUsers"> (<span class="num">{{ portalUsers }}</span> حساب)</template>.</p>
                         <p v-if="!portalUsers" class="text-xs text-amber-700">لا حساب بوابة لهذا العميل؛ افتحه من جهات الاتصال، أو أرسل رابط مراجعة.</p>
                         <label class="flex items-center gap-2 text-sm text-slate-600"><input v-model="withLink" type="checkbox" class="rounded" /> مع رابط مراجعة مؤقت (لمن لا حساب له)</label>
                         <Btn class="w-full" @click="send"><Send class="size-4" /> إرسال للعميل</Btn>
                     </template>
                     <template v-else>
-                        <p class="text-sm text-slate-600">النسخة ن{{ d.file.version }} عند العميل منذ {{ formatDateTime(d.sent_at) }}.</p>
+                        <p class="text-sm text-slate-600">النسخة ن{{ d.file.version }} (<span class="num">{{ d.files_count }}</span> ملف) عند العميل منذ {{ formatDateTime(d.sent_at) }}.</p>
                         <div class="flex flex-wrap gap-2">
                             <Btn size="sm" variant="secondary" @click="makeLink"><Link2 class="size-4" /> {{ d.link_expires_at ? 'رابط جديد' : 'رابط مراجعة' }}</Btn>
                             <Btn v-if="d.link_expires_at" size="sm" variant="ghost" @click="revoke"><Unlink class="size-4" /> إلغاء الرابط</Btn>

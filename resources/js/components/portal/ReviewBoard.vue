@@ -9,7 +9,8 @@ import Btn from '@/components/Btn.vue';
 import { formatDateTime } from '@/lib/format';
 
 const props = defineProps({
-    board: Object, // { file, versions, comments, can: { comment, resolve } }
+    board: Object, // { file, versions (one per version), files (of the version on screen), comments, can: { comment, resolve } }
+    removeBase: { type: String, default: null }, // team page: `${removeBase}/{id}` deletes a file not sent yet
     base: String, // actions go to `${base}/files/{id}/comments`, `${base}/comments/{id}`; versions open `${base}?file={id}`
     src: Function, // file id → URL of the file bytes
     name: { type: String, default: null }, // review link: the reviewer's name (required to comment)
@@ -18,6 +19,10 @@ const props = defineProps({
 const emit = defineEmits(['need-name']);
 const page = usePage();
 const file = computed(() => props.board.file);
+// A version can hold several files (a carousel): the strip moves between them.
+const files = computed(() => props.board.files ?? []);
+const index = computed(() => files.value.findIndex((f) => f.id === file.value.id));
+const removeFile = (f) => confirm(`حذف «${f.name}» من هذه النسخة؟`) && router.delete(`${props.removeBase}/${f.id}`);
 const showResolved = ref(false);
 const shown = computed(() => props.board.comments.filter((c) => showResolved.value || !c.resolved));
 const number = (c) => props.board.comments.findIndex((x) => x.id === c.id) + 1;
@@ -76,8 +81,21 @@ function focus(c) {
             <span class="me-1 text-xs text-slate-500">النسخ:</span>
             <Link v-for="v in board.versions" :key="v.id" :href="`${base}?file=${v.id}`" preserve-scroll class="num rounded-lg px-2.5 py-1"
                 :class="v.id === file.id ? 'bg-navy font-semibold text-white' : 'bg-slate-100 text-slate-600 hover:text-navy'" :title="formatDateTime(v.created_at)">
-                ن{{ v.version }}<span v-if="v.open" class="ms-1 rounded-full bg-amber-100 px-1.5 text-[10px] text-amber-800">{{ v.open }}</span>
+                ن{{ v.version }}<span v-if="v.count > 1" class="ms-1 text-[10px] opacity-70">({{ v.count }})</span><span v-if="v.open" class="ms-1 rounded-full bg-amber-100 px-1.5 text-[10px] text-amber-800">{{ v.open }}</span>
             </Link>
+        </div>
+        <div v-if="files.length > 1" class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
+            <span class="num shrink-0 text-xs text-slate-500">ملف {{ index + 1 }} من {{ files.length }}</span>
+            <div v-for="(f, i) in files" :key="f.id" class="group relative shrink-0">
+                <Link :href="`${base}?file=${f.id}`" preserve-scroll :title="f.name"
+                    class="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border-2 bg-slate-100 text-xs text-slate-500"
+                    :class="f.id === file.id ? 'border-brand' : 'border-transparent hover:border-slate-300'">
+                    <img v-if="f.kind === 'image'" :src="src(f.id)" :alt="f.name" class="h-full w-full object-cover" loading="lazy" />
+                    <span v-else class="num px-1 text-center">{{ i + 1 }}<br />{{ { video: 'فيديو', pdf: 'PDF' }[f.kind] ?? 'ملف' }}</span>
+                </Link>
+                <span v-if="f.open" class="num absolute -top-1 -start-1 rounded-full bg-amber-400 px-1.5 text-[10px] font-bold text-white">{{ f.open }}</span>
+                <button v-if="removeBase && f.removable" type="button" title="حذف من النسخة" class="absolute -top-1 -end-1 hidden size-5 items-center justify-center rounded-full bg-red-600 text-xs text-white group-hover:flex" @click="removeFile(f)">×</button>
+            </div>
         </div>
 
         <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">

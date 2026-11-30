@@ -27,7 +27,7 @@ class Deliverable extends Model
     {
         return [
             'due_date' => 'date', 'sent_at' => 'datetime', 'approved_at' => 'datetime', 'link_expires_at' => 'datetime',
-            'revisions_allowed' => 'integer', 'revision_count' => 'integer',
+            'revisions_allowed' => 'integer', 'revision_count' => 'integer', 'sent_version' => 'integer',
         ];
     }
 

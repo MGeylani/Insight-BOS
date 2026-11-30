@@ -214,8 +214,10 @@ class Portal
         $shared = Attachment::where('client_visible', true)->where(fn ($q) => $q
             ->where(fn ($w) => $w->where('attachable_type', 'client')->where('attachable_id', $client->id))
             ->orWhere(fn ($w) => $w->where('attachable_type', 'project')->whereIn('attachable_id', $projects)))->get();
-        $sentIds = Deliverable::forClient($client->id)->whereNotNull('sent_attachment_id')->pluck('sent_attachment_id');
-        $delivered = Attachment::whereIn('id', $sentIds)->get();
+        // Every file of the version each deliverable was last sent with.
+        $sent = Deliverable::forClient($client->id)->whereNotNull('sent_version')->pluck('sent_version', 'id');
+        $delivered = $sent->isEmpty() ? collect() : Attachment::where('attachable_type', 'deliverable')->whereIn('attachable_id', $sent->keys())->get()
+            ->filter(fn (Attachment $a) => (int) $a->version === (int) $sent[$a->attachable_id])->values();
         $people = User::where('client_id', $client->id)->where('is_guest', true)->pluck('id');
         $own = Attachment::where('attachable_type', 'task')->whereIn('uploaded_by', $people)
             ->whereIn('attachable_id', Task::where('client_id', $client->id)->select('id'))->get();

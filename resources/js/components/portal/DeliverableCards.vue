@@ -21,7 +21,7 @@ const icon = { image: FileImage, video: FileVideo, pdf: FileText, other: FileIco
                 </div>
                 <p class="mt-0.5 text-xs text-slate-500">
                     <template v-if="showProject && d.project">{{ d.project.name }} · </template>
-                    النسخة ن{{ d.file?.version }} · {{ d.status === 'approved' ? `اعتُمد ${formatDate(d.approved_at)}` : `أُرسل ${formatDate(d.sent_at)}` }}
+                    النسخة ن{{ d.file?.version }}<template v-if="d.files_count > 1"> ({{ d.files_count }} ملفات)</template> · {{ d.status === 'approved' ? `اعتُمد ${formatDate(d.approved_at)}` : `أُرسل ${formatDate(d.sent_at)}` }}
                 </p>
                 <p v-if="roundsLabel(d)" class="mt-1 flex items-center gap-1 text-xs" :class="d.over ? 'text-red-600' : 'text-slate-500'">
                     <AlertTriangle v-if="d.over" class="size-3" />{{ roundsLabel(d) }}</p>
