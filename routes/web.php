@@ -691,6 +691,11 @@ Route::middleware('auth')->group(function () {
             Route::put('mail', [\App\Http\Controllers\Settings\MailController::class, 'update'])->name('mail.update');
             Route::post('mail/test', [\App\Http\Controllers\Settings\MailController::class, 'test'])->middleware('throttle:6,1')->name('mail.test');
             Route::put('mail/automation', [\App\Http\Controllers\Settings\MailController::class, 'automation'])->name('mail.automation');
+            // Email texts (subject, title, body) of every automatic or ready-made message.
+            Route::get('mail-texts', [\App\Http\Controllers\Settings\MailTextController::class, 'index'])->name('mail_texts');
+            Route::put('mail-texts/{key}', [\App\Http\Controllers\Settings\MailTextController::class, 'update'])->where('key', '[a-z_.]+')->name('mail_texts.update');
+            Route::delete('mail-texts/{key}', [\App\Http\Controllers\Settings\MailTextController::class, 'reset'])->where('key', '[a-z_.]+')->name('mail_texts.reset');
+            Route::post('mail-texts/{key}/preview', [\App\Http\Controllers\Settings\MailTextController::class, 'preview'])->where('key', '[a-z_.]+')->middleware('throttle:120,1')->name('mail_texts.preview');
             // Import from Excel / CSV at launch.
             Route::get('import', [\App\Http\Controllers\Settings\ImportController::class, 'index'])->name('import');
             Route::get('import/template/{type}', [\App\Http\Controllers\Settings\ImportController::class, 'template'])->name('import.template');

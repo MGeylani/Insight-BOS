@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { Send, CircleCheck, TriangleAlert, Inbox } from '@lucide/vue';
+import { Send, CircleCheck, TriangleAlert, Inbox, MailPen } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -28,7 +28,9 @@ const test = () => router.post('/settings/mail/test', { to: testTo.value }, { pr
 
 <template>
     <AppLayout title="البريد الصادر">
-        <PageHeader title="البريد الصادر" subtitle="الإرسال عبر بريد Plesk (SMTP). كل رسالة تمر بصندوق صادر يفرغه الـ Scheduler كل دقيقة." />
+        <PageHeader title="البريد الصادر" subtitle="الإرسال عبر بريد Plesk (SMTP). كل رسالة تمر بصندوق صادر يفرغه الـ Scheduler كل دقيقة.">
+            <template #actions><Btn variant="secondary" href="/settings/mail-texts"><MailPen class="size-4" /> نصوص الرسائل</Btn></template>
+        </PageHeader>
 
         <div class="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border p-4 text-sm" :class="env.live ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'">
             <component :is="env.live ? CircleCheck : TriangleAlert" class="size-5" :class="env.live ? 'text-emerald-600' : 'text-amber-500'" />
