@@ -51,7 +51,7 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
   **المرحلة 7 مدموجة في `main`** (حتى PR #42). **الإطلاق مؤجل بقرار المستخدم** حتى تنتهي الرواتب والبريد والتقارير؛ انظر «خطة المراحل 8–11» أدناه.
 - **المرحلة 8 (البريد)** مدموجة (PR #45 و#46)، وقراراتها الأولى في `docs/DECISIONS.md`. بعد الدمج على الخادم: `migrate --force` ثم `config:cache` و`route:cache`، ثم «الإعدادات ← البريد الصادر» (SMTP من Plesk + رسالة تجربة، انظر `docs/DEPLOY.md` ← «البريد الصادر») و«الرسائل التلقائية». إن كان اسم المرسِل محفوظاً «Insight Media» فغيّره إلى «Insight Media BOS».
 - **`phase-8-mail-texts` — نصوص الرسائل من الواجهة** مدموجة (PR #48). لا جداول جديدة؛ بعد الدمج: `config:cache` و`route:cache`. انظر «ما بُني في نصوص الرسائل»؛ قراراتها اعتُمدت ونُقلت إلى `docs/DECISIONS.md`.
-- **التالي (محادثة جديدة): المرحلة 9 `phase-9-payroll`** بعد مراجعة قرارات نصوص الرسائل. المواصفات في «خطة المراحل 8–11» ← البند 2.
+- **التالي (محادثة جديدة): المرحلة 9 `phase-9-payroll`**. المواصفات في «خطة المراحل 8–11» ← البند 2.
 - **اختبارات محلية:** Packagist محجوب في الجلسة، لكن `vendor` موجود في فرع `deploy`. انسخه (`git clone --depth 1 -b deploy …`) مع `composer.lock` ثم `composer install --prefer-source` لتثبيت حزم التطوير من GitHub، و`bash scripts/restore-skeleton.sh`، ثم `DB_CONNECTION=sqlite DB_DATABASE=':memory:' php artisan test`. لا تضف `composer.lock` إلى المستودع.
 
 ## خطة المراحل 8–11 (اعتُمدت 2026-11-30)
