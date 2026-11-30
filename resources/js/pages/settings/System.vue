@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
-import { CircleCheck, TriangleAlert, CircleX, DatabaseBackup, RefreshCw, Lock, Download, ExternalLink } from '@lucide/vue';
+import { CircleCheck, TriangleAlert, CircleX, DatabaseBackup, RefreshCw, Lock, Download, ExternalLink, RotateCw, Eye, Paperclip } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -17,6 +17,11 @@ const tone = { ok: 'text-emerald-600', warn: 'text-amber-500', bad: 'text-red-60
 const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 const backupLabel = { ok: ['green', 'في خدمة التخزين'], local: ['amber', 'على الخادم فقط'], failed: ['red', 'فشلت'] };
 const e = props.status.environment;
+const mailLabel = { sent: ['green', 'أُرسلت'], pending: ['amber', 'بالانتظار'], failed: ['red', 'فشلت'] };
+const kindLabel = (k) => k.startsWith('notify.digest') ? 'ملخص يومي' : k.startsWith('notify.') ? 'إشعار'
+    : ({ 'account.reset': 'استعادة كلمة المرور', 'client.invoice': 'فاتورة', 'client.quote': 'عرض سعر', 'client.deliverables': 'تذكير بالتسليمات', 'client.invoice_overdue': 'تذكير بفاتورة' })[k]
+    ?? (k.startsWith('account.invite') ? 'دعوة / رابط كلمة المرور' : k);
+const retry = (m) => router.post(`/settings/system/mail/${m.id}/retry`, {}, { preserveScroll: true });
 </script>
 
 <template>
@@ -60,6 +65,34 @@ const e = props.status.environment;
                             </tbody>
                         </table>
                         <p v-else class="px-5 py-6 text-sm text-slate-500">لا نسخ بعد. اضغط «نسخة احتياطية الآن» للتجربة.</p>
+                    </div>
+                </div>
+
+                <div class="card overflow-hidden">
+                    <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">
+                        <h2 class="me-auto font-semibold text-navy">البريد الصادر</h2>
+                        <span class="text-xs text-slate-500">بالانتظار <span class="num">{{ status.mail.pending }}</span> · فشل <span class="num">{{ status.mail.failed }}</span> · أُرسل في 24 ساعة <span class="num">{{ status.mail.sent_24h }}</span> ·
+                            <a href="/settings/mail" class="text-brand hover:underline">الإعداد</a></span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table v-if="status.mail.recent.length" class="tbl">
+                            <thead><tr><th>الوقت</th><th>إلى</th><th>الموضوع</th><th>الحالة</th><th></th></tr></thead>
+                            <tbody>
+                                <tr v-for="m in status.mail.recent" :key="m.id">
+                                    <td class="num whitespace-nowrap">{{ formatDateTime(m.sent_at ?? m.created_at) }}</td>
+                                    <td><span class="block max-w-48 truncate" dir="ltr" :title="m.to_email">{{ m.to_email }}</span><span class="text-xs text-slate-400">{{ kindLabel(m.kind) }}</span></td>
+                                    <td><span class="block max-w-72 truncate" :title="m.subject">{{ m.subject }}</span><span v-if="m.files" class="inline-flex items-center gap-0.5 text-xs text-slate-400"><Paperclip class="size-3" /> {{ m.files }}</span></td>
+                                    <td><Badge :tone="mailLabel[m.status][0]">{{ mailLabel[m.status][1] }}</Badge>
+                                        <p v-if="m.error" class="mt-0.5 max-w-72 break-words text-xs text-slate-500" dir="ltr" :title="m.error">{{ m.error.slice(0, 160) }}</p>
+                                        <p v-if="m.status === 'pending' && m.attempts" class="text-xs text-slate-400">محاولة <span class="num">{{ m.attempts }}</span>، تُعاد تلقائياً</p></td>
+                                    <td class="whitespace-nowrap">
+                                        <a :href="`/settings/system/mail/${m.id}`" target="_blank" rel="noopener" class="me-2 inline-flex items-center gap-1 text-xs text-brand hover:underline"><Eye class="size-3.5" /> عرض</a>
+                                        <button v-if="m.status !== 'sent'" type="button" class="inline-flex items-center gap-1 text-xs text-brand hover:underline" @click="retry(m)"><RotateCw class="size-3.5" /> إعادة الإرسال</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p v-else class="px-5 py-6 text-sm text-slate-500">لم تُرسل رسائل بعد.</p>
                     </div>
                 </div>
 

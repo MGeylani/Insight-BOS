@@ -8,6 +8,7 @@ import Btn from '@/components/Btn.vue';
 import Badge from '@/components/Badge.vue';
 import Pagination from '@/components/Pagination.vue';
 import EmptyState from '@/components/EmptyState.vue';
+import LinkBox from '@/components/LinkBox.vue';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, initials } from '@/lib/format';
 
@@ -35,6 +36,7 @@ const toggle = (u) => {
                 <Btn v-if="can('users.manage')" href="/admin/users/create"><Plus class="size-4" /> مستخدم جديد</Btn>
             </template>
         </PageHeader>
+        <LinkBox class="mb-4" hint="أُرسل الرابط بالبريد. إن لم يصله فانسخه وأرسله له. صالح 3 أيام ولمرة واحدة." />
 
         <div class="card overflow-hidden">
             <div class="border-b border-slate-100 p-4">

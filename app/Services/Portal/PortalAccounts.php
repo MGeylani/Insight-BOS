@@ -12,12 +12,12 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Client portal accounts: a guest user (users.is_guest) tied to one client and one of its contacts.
- * The agency opens the account from the client's page and sends the person a "set your password" link
- * itself (outgoing mail is not set up). Login lands on /portal; guest restrictions still apply.
+ * The agency opens the account from the client's page; the "set your password" link is emailed to the person
+ * (and shown, to copy by hand if the mail does not arrive). Login lands on /portal; guest restrictions still apply.
  */
 class PortalAccounts
 {
-    /** Open (or re-open) the portal for a contact. @return array{user: User, link: string} */
+    /** Open (or re-open) the portal for a contact. @return array{user: User, link: string, mailed: bool} */
     public static function invite(Client $client, Contact $contact, User $by, ?string $email = null): array
     {
         abort_unless((int) $contact->client_id === $client->id, 404);
@@ -44,7 +44,9 @@ class PortalAccounts
         }
         ActivityLogger::log('crm.portal_invited', $client, "فتح بوابة العميل لـ {$contact->name} ({$email})", ['user_id' => $user->id, 'by' => $by->id]);
 
-        return ['user' => $user, 'link' => Access::passwordLink($user)];
+        $r = \App\Services\Mail\AccountMail::invite($user, 'portal', $by, $client->name);
+
+        return ['user' => $user, 'link' => $r['link'], 'mailed' => $r['mail'] !== null];
     }
 
     public static function setActive(User $user, bool $active): void

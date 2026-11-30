@@ -1,6 +1,6 @@
 import {
     LayoutDashboard, ReceiptText, Users, Briefcase, ListChecks, Wallet, UserRound, Package, MessagesSquare, BarChart3,
-    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput, CalendarCheck, Megaphone, Settings, FileUp, Activity, LifeBuoy,
+    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput, CalendarCheck, Megaphone, Settings, FileUp, Activity, LifeBuoy, Mail,
 } from '@lucide/vue';
 
 // `match` widens the active state to a whole section (a prefix, or a list of prefixes).
@@ -74,6 +74,7 @@ export const navigation = [
                     { label: 'تصنيفات الخدمات والضريبة', href: '/settings/service-categories', icon: Tags, perm: 'settings.manage' },
                     { label: 'ترقيم المستندات', href: '/settings/numbering', icon: Hash, perm: 'settings.manage' },
                     { label: 'التخزين السحابي', href: '/settings/storage', icon: Cloud, perm: 'settings.storage' },
+                    { label: 'البريد الصادر', href: '/settings/mail', icon: Mail, perm: 'settings.manage' },
                     { label: 'المهام: الحالات والوسوم', href: '/settings/tasks', icon: SquareKanban, perm: 'settings.manage' },
                     { label: 'الاستيراد من Excel', href: '/settings/import', icon: FileUp, perm: 'settings.manage' },
                     { label: 'حالة النظام والنسخ الاحتياطي', href: '/settings/system', icon: Activity, perm: 'settings.manage' },

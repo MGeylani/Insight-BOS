@@ -142,6 +142,7 @@ class QuoteController extends CrmController
                 'user' => $l->user?->name, 'created_at' => $l->created_at?->toIso8601String(),
             ]),
             'statuses' => config('crm.quote_statuses'),
+            'mail' => ! $quote->isDraft() && $quote->status !== 'cancelled' && $quote->isVisibleTo($user, 'crm.edit') ? \App\Services\Mail\ClientMail::draft($quote, $user) : null,
             'oppStages' => collect(config('crm.opportunity_stages'))->map(fn ($s) => $s['label']),
         ]);
     }
@@ -187,7 +188,23 @@ class QuoteController extends CrmController
         $this->authorizeRecord($quote, 'crm.edit');
         Quotes::issue($quote);
 
-        return back()->with('success', "تم إصدار العرض برقم {$quote->number}. نزّل ملف PDF وأرسله للعميل.");
+        return back()->with('success', "تم إصدار العرض برقم {$quote->number}. أرسله للعميل بالبريد من «إرسال بالبريد».");
+    }
+
+    /** Email the quote (PDF attached) through the outbox; replies go to the sender. */
+    public function email(Request $request, Quote $quote): RedirectResponse
+    {
+        $this->authorizeRecord($quote, 'crm.edit');
+        $data = $request->validate([
+            'to' => ['required', 'email', 'max:190'],
+            'cc' => ['array', 'max:5'],
+            'cc.*' => ['email', 'max:190'],
+            'subject' => ['required', 'string', 'max:200'],
+            'message' => ['required', 'string', 'max:5000'],
+        ]);
+        $mail = \App\Services\Mail\ClientMail::sendQuote($quote, $request->user(), $data);
+
+        return back()->with('success', "أُضيف عرض السعر إلى صندوق الصادر وتُرسل إلى {$mail->to_email} خلال دقيقة.");
     }
 
     public function accept(Quote $quote): RedirectResponse

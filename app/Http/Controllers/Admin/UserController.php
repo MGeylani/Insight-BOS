@@ -49,11 +49,26 @@ class UserController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
-        $user = User::create($data['user']);
+        $invite = $request->boolean('send_invite');
+        $user = User::create($data['user'] + ($invite && empty($data['user']['password']) ? ['password' => \Illuminate\Support\Str::random(40)] : []));
         $user->syncPermissions($data['permissions']);
         ActivityLogger::log('users.created', $user, "إنشاء مستخدم {$user->name}", ['permissions' => $data['permissions']]);
+        if ($invite && $user->is_active) {
+            $r = \App\Services\Mail\AccountMail::invite($user, $user->is_guest ? 'guest' : 'team', $request->user());
+
+            return redirect()->route('admin.users.index')->with('success', "تم إنشاء المستخدم وأُرسل إلى {$user->email} رابط لتعيين كلمة المرور. الرابط أدناه احتياطاً.")->with('link', $r['link']);
+        }
 
         return redirect()->route('admin.users.index')->with('success', 'تم إنشاء المستخدم.');
+    }
+
+    /** Email a set-password link (new accounts, imported employees, a forgotten password). The link is shown as a fallback. */
+    public function invite(Request $request, User $user): RedirectResponse
+    {
+        abort_if(! $user->is_active || $user->isPortal(), 422, 'الحساب موقوف أو حساب بوابة عميل (من صفحة العميل).');
+        $r = \App\Services\Mail\AccountMail::invite($user, $user->is_guest ? 'guest' : 'team', $request->user());
+
+        return back()->with('success', "أُرسل إلى {$user->email} رابط لتعيين كلمة المرور (صالح 3 أيام). الرابط أدناه احتياطاً.")->with('link', $r['link']);
     }
 
     public function edit(User $user): Response
@@ -120,7 +135,7 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($user?->id)],
             'phone' => ['nullable', 'string', 'max:32'],
-            'password' => [$user ? 'nullable' : 'required', 'confirmed', Password::defaults()],
+            'password' => [$user || $request->boolean('send_invite') ? 'nullable' : 'required', 'confirmed', Password::defaults()],
             'is_active' => ['boolean'],
             'role_template_id' => ['nullable', 'exists:role_templates,id'],
             'permissions' => ['array'],

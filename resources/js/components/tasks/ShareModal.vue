@@ -30,11 +30,11 @@ const setLevel = (g, level) => run(json('PUT', `/tasks/access/${g.id}`, { level 
 const remove = (g) => confirm(`إلغاء مشاركة ${kind.value} مع ${g.user?.name}؟`) && run(json('DELETE', `/tasks/access/${g.id}`));
 async function invite() {
     const r = await run(json('POST', `/tasks/access/invite?${q.value}`, guest.value));
-    if (r) { link.value = { name: r.invited.name, url: r.link }; guest.value = { name: '', email: '', level: 'view' }; }
+    if (r) { link.value = { name: r.invited.name, email: r.invited.email, url: r.link, mailed: r.mailed }; guest.value = { name: '', email: '', level: 'view' }; }
 }
 async function newLink(u) {
     const r = await run(json('POST', `/tasks/access/link/${u.id}`));
-    if (r) link.value = { name: u.name, url: r.link };
+    if (r) link.value = { name: u.name, email: u.email, url: r.link, mailed: r.mailed };
 }
 const copy = async () => { await navigator.clipboard?.writeText(link.value.url); copied.value = true; setTimeout(() => (copied.value = false), 1500); };
 </script>
@@ -58,7 +58,8 @@ const copy = async () => { await navigator.clipboard?.writeText(link.value.url);
             </ul>
 
             <div v-if="link" class="rounded-xl bg-emerald-50 p-3">
-                <p class="mb-1 text-emerald-800">أرسل إلى {{ link.name }} هذا الرابط ليعيّن كلمة مروره ثم يدخل (صالح لمدة محدودة):</p>
+                <p v-if="link.mailed" class="mb-1 text-emerald-800">أُرسل إلى {{ link.name }} بالبريد ({{ link.email }}) رابط لتعيين كلمة مروره ثم يدخل. إن لم يصله فانسخ الرابط وأرسله له:</p>
+                <p v-else class="mb-1 text-emerald-800">أرسل إلى {{ link.name }} هذا الرابط ليعيّن كلمة مروره ثم يدخل (صالح لمدة محدودة):</p>
                 <div class="flex gap-2"><input :value="link.url" readonly class="field-input py-1.5 text-xs" dir="ltr" @focus="$event.target.select()" /><Btn size="sm" variant="secondary" @click="copy"><Copy class="size-4" /> {{ copied ? 'نُسخ' : 'نسخ' }}</Btn></div>
             </div>
 

@@ -29,7 +29,7 @@ class Invoice extends Model
     protected function casts(): array
     {
         return [
-            'issue_date' => 'date', 'due_date' => 'date', 'fx_rate' => 'decimal:6', 'total' => 'decimal:2', 'discount_value' => 'decimal:2',
+            'issue_date' => 'date', 'due_date' => 'date', 'client_reminded_on' => 'date', 'fx_rate' => 'decimal:6', 'total' => 'decimal:2', 'discount_value' => 'decimal:2',
             'issued_at' => 'datetime', 'cancelled_at' => 'datetime',
         ];
     }

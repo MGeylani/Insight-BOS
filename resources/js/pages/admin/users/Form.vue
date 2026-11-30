@@ -1,6 +1,8 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { useForm } from '@inertiajs/vue3';
+import { router, useForm } from '@inertiajs/vue3';
+import { Send } from '@lucide/vue';
+import LinkBox from '@/components/LinkBox.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -17,6 +19,7 @@ const form = useForm({
     phone: props.user?.phone ?? '',
     password: '',
     password_confirmation: '',
+    send_invite: !props.user,
     is_active: props.user?.is_active ?? true,
     role_template_id: props.user?.role_template_id ?? null,
     permissions: { ...(props.user?.permissions ?? {}) },
@@ -32,6 +35,7 @@ function applyTemplate() {
     form.role_template_id = t.id;
 }
 
+const sendLink = () => confirm(`إرسال رابط تعيين كلمة المرور إلى ${props.user.email}؟`) && router.post(`/admin/users/${props.user.id}/invite`, {}, { preserveScroll: true });
 const submit = () => {
     if (editing.value) form.put(`/admin/users/${props.user.id}`);
     else form.post('/admin/users');
@@ -42,11 +46,13 @@ const submit = () => {
     <AppLayout :title="editing ? 'تعديل مستخدم' : 'مستخدم جديد'">
         <PageHeader :title="editing ? `تعديل: ${user.name}` : 'مستخدم جديد'" subtitle="البيانات الأساسية ثم الصلاحيات لكل موديول.">
             <template #actions>
+                <Btn v-if="editing && user.is_active && !user.is_super_admin" variant="secondary" @click="sendLink"><Send class="size-4" /> إرسال رابط كلمة المرور</Btn>
                 <Btn variant="secondary" href="/admin/users">إلغاء</Btn>
                 <Btn :loading="form.processing" @click="submit">حفظ</Btn>
             </template>
         </PageHeader>
 
+        <LinkBox class="mb-4" hint="أُرسل الرابط بالبريد. إن لم يصله فانسخه وأرسله له. صالح 3 أيام ولمرة واحدة." />
         <form class="space-y-6" @submit.prevent="submit">
             <div class="card grid gap-5 p-6 md:grid-cols-2">
                 <Field label="الاسم الكامل" id="name" :error="form.errors.name" required><input id="name" v-model="form.name" class="field-input" required /></Field>
@@ -55,12 +61,17 @@ const submit = () => {
                 <div class="flex items-end pb-2">
                     <Toggle v-model="form.is_active" label="الحساب نشط" :disabled="user?.is_super_admin" />
                 </div>
+                <div v-if="!editing" class="md:col-span-2">
+                    <Toggle v-model="form.send_invite" label="أرسل له بالبريد رابطاً ليعيّن كلمة مروره بنفسه (لا حاجة لكلمة مرور هنا)" />
+                </div>
+                <template v-if="editing || !form.send_invite">
                 <Field :label="editing ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء)' : 'كلمة المرور'" id="password" :error="form.errors.password" :required="!editing" hint="10 أحرف على الأقل، فيها حروف وأرقام.">
                     <input id="password" v-model="form.password" type="password" dir="ltr" autocomplete="new-password" class="field-input text-start" />
                 </Field>
                 <Field label="تأكيد كلمة المرور" id="password_confirmation">
                     <input id="password_confirmation" v-model="form.password_confirmation" type="password" dir="ltr" autocomplete="new-password" class="field-input text-start" />
                 </Field>
+                </template>
             </div>
 
             <div class="card p-6">

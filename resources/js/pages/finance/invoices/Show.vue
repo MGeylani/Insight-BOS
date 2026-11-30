@@ -7,6 +7,7 @@ import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Badge from '@/components/Badge.vue';
 import Modal from '@/components/Modal.vue';
+import SendByEmail from '@/components/SendByEmail.vue';
 import Field from '@/components/Field.vue';
 import FinanceTabs from '@/components/finance/FinanceTabs.vue';
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue';
@@ -15,7 +16,7 @@ import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { money } from '@/lib/crm';
 import { invoiceStatusTone, hours } from '@/lib/finance';
 
-const props = defineProps({ invoice: Object, log: Array, statuses: Object, files: Object, payments: { type: Array, default: () => [] }, credits: { type: Array, default: () => [] }, accounts: Array, methods: Object });
+const props = defineProps({ invoice: Object, log: Array, statuses: Object, files: Object, payments: { type: Array, default: () => [] }, credits: { type: Array, default: () => [] }, accounts: Array, methods: Object, mail: Object });
 const { can } = useAuth();
 const page = usePage();
 const inv = computed(() => props.invoice);
@@ -63,6 +64,7 @@ const pdfUrl = computed(() => `/finance/invoices/${inv.value.id}/pdf`);
                 <template v-else>
                     <a :href="`${pdfUrl}?download=1`" class="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-navy-700"><FileDown class="size-4" /> تنزيل PDF</a>
                     <a :href="pdfUrl" target="_blank" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><Eye class="size-4" /> عرض</a>
+                    <SendByEmail v-if="mail" :mail="mail" :url="`/finance/invoices/${inv.id}/email`" />
                 </template>
                 <Btn v-if="inv.can_cancel" variant="ghost" class="!text-red-600" title="إلغاء الفاتورة" @click="cancelling = true"><Ban class="size-4" /> إلغاء</Btn>
                 <Btn v-if="inv.status !== 'draft' && can('finance.create')" variant="ghost" @click="duplicate"><Copy class="size-4" /> نسخة جديدة</Btn>
