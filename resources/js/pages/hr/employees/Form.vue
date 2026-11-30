@@ -11,6 +11,11 @@ const props = defineProps({ employee: Object, departments: Array, people: Array,
 const e = props.employee ?? {};
 const editing = computed(() => Boolean(props.employee));
 
+// What the system uses when «hourly cost» is left empty (USD salaries; other currencies are converted on the server).
+const autoHourly = computed(() => {
+    const m = (+form.base_salary || 0) + (+form.allowances || 0);
+    return m > 0 && (form.pay_currency ?? 'USD') === 'USD' && (form.pay_type ?? 'monthly') === 'monthly' ? `تلقائي: ${(m / 176).toFixed(2)}` : 'تلقائي';
+});
 const form = useForm({
     name: e.name ?? '', email: e.email ?? '', phone: e.phone ?? '',
     can_login: true, onboarding: true,
@@ -109,7 +114,7 @@ function submit() {
                     <Field :label="salaryLabel" id="bs" :error="form.errors.base_salary"><input id="bs" v-model="form.base_salary" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
                     <Field label="البدلات الشهرية" id="al" :error="form.errors.allowances"><input id="al" v-model="form.allowances" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
                     <Field label="العملة" id="cur"><select id="cur" v-model="form.pay_currency" class="field-input"><option v-for="c in currencies" :key="c" :value="c">{{ c }}</option></select></Field>
-                    <Field label="تكلفة الساعة (USD)" id="hc" :error="form.errors.hourly_cost" hint="للربحية وتكلفة الوقت المسجل"><input id="hc" v-model="form.hourly_cost" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
+                    <Field label="تكلفة الساعة (USD)" id="hc" :error="form.errors.hourly_cost" hint="للربحية. فارغ = تلقائياً (الأساسي + البدلات) ÷ 22 ÷ 8"><input id="hc" v-model="form.hourly_cost" type="number" step="0.01" min="0" dir="ltr" class="field-input" :placeholder="autoHourly" /></Field>
                     <Field label="عمولة المبيعات %" id="cr" :error="form.errors.commission_rate" hint="من المحصَّل فعلاً من عملائه وعقوده"><input id="cr" v-model="form.commission_rate" type="number" step="0.01" min="0" max="100" dir="ltr" class="field-input" /></Field>
                 </div>
                 <h3 class="mb-3 mt-6 text-sm font-semibold text-navy">صرف الراتب</h3>

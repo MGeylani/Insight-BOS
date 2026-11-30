@@ -116,10 +116,12 @@ class User extends Authenticatable
         return $this->hasOne(Employee::class);
     }
 
-    /** Internal cost of one hour of this person's time (USD), kept on the HR record. */
+    /** Internal cost of one hour of this person's time (USD): the HR record's figure, or salary ÷ 22 ÷ 8 when it is empty. */
     public function hourlyCost(): ?string
     {
-        return Employee::withTrashed()->where('user_id', $this->id)->value('hourly_cost');
+        $cost = Employee::withTrashed()->where('user_id', $this->id)->first()?->effectiveHourlyCost();
+
+        return $cost === null ? null : number_format($cost, 2, '.', '');
     }
 
     /** May see internal costs and profitability (hourly cost, labor cost, margins). System admin only by default. */

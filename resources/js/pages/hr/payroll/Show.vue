@@ -59,12 +59,12 @@ const addAdj = () => adj.post('/hr/payroll/adjustments', { ...opts, onSuccess: (
 const delAdj = (a) => confirm(`حذف «${a.reason}»؟`) && router.delete(`/hr/payroll/adjustments/${a.id}`, opts);
 
 const detail = (i) => {
-    if (['absence', 'unpaid_leave'].includes(i.kind)) return `${formatNumber(i.quantity, 0)} × ${money(i.rate)}`;
+    if (['absence', 'unpaid_leave'].includes(i.kind)) return `${formatNumber(i.quantity, 0)} × ${money(i.rate)} (الراتب ÷ 30)`;
     if (i.kind === 'lateness') return [i.meta?.late && `وصول متأخر ${i.meta.late} د`, i.meta?.early && `خروج مبكر ${i.meta.early} د`, i.meta?.covered && `غطّى رصيد الإذن ${i.meta.covered} د`].filter(Boolean).join(' · ');
     if (i.kind === 'commission') return `${i.rate}% من ${money(i.quantity)} محصَّلة`;
     if (i.kind === 'advance') return `${money(i.meta?.amount, i.meta?.currency)} · المتبقي قبل الخصم ${money(i.meta?.balance, i.meta?.currency)}`;
     if (i.kind === 'base' && i.meta?.currency && i.meta.currency !== 'USD') return `${money(i.meta.salary, i.meta.currency)} بسعر ${i.meta.fx}`;
-    if (i.meta?.employed_days !== undefined || (i.kind === 'base' && i.quantity < i.meta?.work_days)) return `${i.quantity ?? i.meta.employed_days} من ${i.meta.work_days} يوم عمل`;
+    if (i.meta?.served_days) return `${i.meta.served_days} يوماً في الخدمة × الراتب ÷ 30`;
     return '';
 };
 </script>
@@ -108,7 +108,7 @@ const detail = (i) => {
                                 <td class="w-8"><ChevronDown class="size-4 text-slate-400 transition" :class="{ '-rotate-90': !opened[l.id] }" /></td>
                                 <td>
                                     <p class="font-medium">{{ l.user?.name }}</p>
-                                    <p class="text-xs text-slate-500">{{ [l.job_title, l.department].filter(Boolean).join(' · ') || '—' }}<template v-if="l.employed_days < l.work_days"> · {{ l.employed_days }}/{{ l.work_days }} يوم</template></p>
+                                    <p class="text-xs text-slate-500">{{ [l.job_title, l.department].filter(Boolean).join(' · ') || '—' }}<template v-if="l.employed_days < 30"> · {{ l.employed_days }} يوماً في الخدمة</template></p>
                                 </td>
                                 <td class="num">{{ money(sumKinds(l, ['base', 'allowances'])) }}</td>
                                 <td class="num text-emerald-700">{{ sumKinds(l, ['bonus', 'commission']) ? money(sumKinds(l, ['bonus', 'commission'])) : '—' }}</td>
@@ -142,7 +142,7 @@ const detail = (i) => {
                                         <dl class="space-y-1.5 text-xs text-slate-600">
                                             <div class="flex justify-between"><dt>الراتب في الملف</dt><dd class="num">{{ money(l.base_salary, l.pay_currency) }}<template v-if="l.allowances"> + {{ money(l.allowances, l.pay_currency) }}</template></dd></div>
                                             <div class="flex justify-between"><dt>أيام العمل في الشهر</dt><dd class="num">{{ l.work_days }}</dd></div>
-                                            <div class="flex justify-between"><dt>أجر اليوم</dt><dd class="num">{{ money(l.day_rate) }}</dd></div>
+                                            <div class="flex justify-between"><dt>أجر اليوم (÷ 30)</dt><dd class="num">{{ money(l.day_rate) }}</dd></div>
                                             <div class="flex justify-between gap-3"><dt>الحساب / المحفظة</dt><dd class="text-end">{{ l.payout ?? '— غير مسجّل في الملف' }}</dd></div>
                                         </dl>
                                     </div>

@@ -121,6 +121,7 @@ class EmployeeController extends Controller
                     'pay_type' => $employee->pay_type, 'base_salary' => $employee->base_salary !== null ? (float) $employee->base_salary : null,
                     'allowances' => $employee->allowances !== null ? (float) $employee->allowances : null, 'pay_currency' => $employee->pay_currency,
                     'hourly_cost' => $employee->hourly_cost !== null ? (float) $employee->hourly_cost : null,
+                    'hourly_cost_auto' => $employee->hourly_cost === null ? $employee->autoHourlyCost() : null,
                     'commission_rate' => $employee->commission_rate !== null ? (float) $employee->commission_rate : null,
                     'pay_method' => $employee->pay_method, 'payout' => $employee->payout(),
                 ] : null,

@@ -502,6 +502,7 @@ Route::middleware('auth')->group(function () {
         Route::get('attendance', [SelfServiceController::class, 'attendance'])->name('attendance');
         Route::get('leave', [SelfServiceController::class, 'leave'])->name('leave');
         Route::post('leave', [SelfServiceController::class, 'storeLeave'])->name('leave.store');
+        Route::get('leave/preview', [SelfServiceController::class, 'leavePreview'])->name('leave.preview');
         Route::post('leave/{leave}/cancel', [SelfServiceController::class, 'cancelLeave'])->name('leave.cancel');
         Route::get('work-log', [SelfServiceController::class, 'workLog'])->name('work-log');
         Route::post('work-log', [SelfServiceController::class, 'saveWorkLog'])->name('work-log.save');

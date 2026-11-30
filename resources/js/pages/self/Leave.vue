@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import { Plus } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -23,6 +23,15 @@ const hourly = computed(() => type.value?.unit === 'hour');
 const unitLabel = (b) => (b.unit === 'hour' ? 'ساعة' : 'يوم');
 const go = (m) => router.get('/self/leave', { month: m }, { preserveState: true });
 const submit = () => form.transform((d) => (hourly.value ? { ...d, ends_on: d.starts_on } : { ...d, start_time: null, end_time: null }))
+// An unpaid leave that bridges a weekend or holiday is charged for those days too: say so before sending.
+const charge = ref(null);
+watch(() => [open.value, form.leave_type_id, form.starts_on, form.ends_on], async () => {
+    charge.value = null;
+    if (!open.value || hourly.value || !form.starts_on || !form.ends_on || form.ends_on < form.starts_on) return;
+    const q = new URLSearchParams({ leave_type_id: form.leave_type_id, starts_on: form.starts_on, ends_on: form.ends_on });
+    const res = await fetch(`/self/leave/preview?${q}`, { headers: { Accept: 'application/json' } }).catch(() => null);
+    charge.value = res?.ok ? await res.json() : null;
+});
 const cancel = (r) => confirm('إلغاء طلب الإجازة؟') && router.post(`/self/leave/${r.id}/cancel`, {}, { preserveScroll: true });
 </script>
 
@@ -85,6 +94,9 @@ const cancel = (r) => confirm('إلغاء طلب الإجازة؟') && router.po
                     <Field label="إلى" id="le" :error="form.errors.ends_on"><input id="le" v-model="form.ends_on" type="date" :min="form.starts_on" class="field-input" /></Field>
                     <p class="text-xs text-slate-500 sm:col-span-2">الإجازة بالأيام الكاملة. لجزء من اليوم اختر نوعاً رصيده بالساعات وحدّد الوقت.</p>
                 </template>
+                <p v-if="charge?.bridged" class="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 sm:col-span-2">
+                    إجازة بدون أجر: تُحتسب في الراتب {{ charge.charged }} أيام ({{ charge.days }} أيام عمل + {{ charge.bridged }} أيام عطلة بينها)، لأن العطلة الواقعة بين يومين غير مدفوعين تُقتطع أيضاً.
+                </p>
                 <Field label="السبب (اختياري)" id="lr" class="sm:col-span-2"><textarea id="lr" v-model="form.reason" rows="2" class="field-input" /></Field>
             </div>
             <p class="mt-3 text-xs text-slate-500">{{ hourly ? 'إذن بالساعات ضمن يوم عمل (تأخير صباحي، خروج مبكر، مشوار).' : 'تُحسب أيام العمل حسب أيام دوامك، دون العطل الرسمية.' }}</p>

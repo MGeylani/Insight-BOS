@@ -102,6 +102,39 @@ class Employee extends Model
         return self::managedUserIds($user)->contains($this->user_id);
     }
 
+    /** Working hours in a month for the hourly cost: 22 days × 8 hours. */
+    public const MONTH_HOURS = 176;
+
+    /**
+     * Cost of one hour in USD: the figure in the file, or — left empty — (base + allowances) ÷ 22 ÷ 8 for a
+     * monthly salary, converted at today's rate. Null when neither is known.
+     */
+    public function effectiveHourlyCost(): ?float
+    {
+        if ($this->hourly_cost !== null) {
+            return (float) $this->hourly_cost;
+        }
+
+        return $this->autoHourlyCost();
+    }
+
+    /** The salary-based hourly cost the system fills in when the field is empty. */
+    public function autoHourlyCost(): ?float
+    {
+        $monthly = (float) $this->base_salary + (float) $this->allowances;
+        if ($monthly <= 0 || ($this->pay_type && $this->pay_type !== 'monthly')) {
+            return null;
+        }
+        $currency = $this->pay_currency ?: 'USD';
+        try {
+            $rate = $currency === 'USD' ? 1.0 : \App\Services\Finance\Expenses::rate($currency, today());
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return round($monthly / $rate / self::MONTH_HOURS, 2);
+    }
+
     /** Bank account or e-wallet, for the payroll line (hidden without salary access). */
     public function payout(): ?string
     {
