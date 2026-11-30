@@ -72,8 +72,8 @@ class Timesheets
     }
 
     /**
-     * On the last working day of the week (16:00 by the scheduler): remind everyone who logged time this week
-     * and has not sent it yet. One reminder per week.
+     * On the last working day of the week (16:00 by the scheduler): remind everyone who records time
+     * and has not sent the week yet. One reminder per week.
      */
     public static function remindToSubmit(?Carbon $now = null): int
     {
@@ -83,9 +83,13 @@ class Timesheets
         }
         $start = self::weekStart($now);
         $sent = 0;
-        $ids = TimeEntry::whereBetween('started_at', [$start, $start->copy()->addDays(6)->endOfDay()])->distinct()->pluck('user_id');
-        foreach (User::whereIn('id', $ids)->where('is_active', true)->get() as $u) {
-            if (self::for($u->id, $start)->isLocked()) {
+        // Everyone who records time, whether or not they logged anything this week (an empty week is worth a nudge too).
+        foreach (User::where('is_active', true)->where('is_guest', false)->get() as $u) {
+            if (! $u->hasPermission('tasks.track_time')) {
+                continue;
+            }
+            $ts = Timesheet::where('user_id', $u->id)->whereDate('week_start', $start)->first();
+            if ($ts?->isLocked()) {
                 continue;
             }
             if ($u->notifications()->where('data->kind', 'timesheet.remind')->where('created_at', '>=', $start)->exists()) {

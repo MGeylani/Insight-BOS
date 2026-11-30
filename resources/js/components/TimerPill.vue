@@ -1,18 +1,22 @@
 <script setup>
 // The running timer (server-side), visible on every page.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { Square, Timer } from '@lucide/vue';
 
 const page = usePage();
 const timer = computed(() => page.props.timer);
+// The server says how many seconds have run; the page only adds the time since it heard that. Comparing the
+// computer's clock with the server's start time froze the counter at 0:00:00 whenever the two clocks disagreed.
 const now = ref(Date.now());
+const heardAt = ref(Date.now());
+watch(timer, () => { heardAt.value = Date.now(); now.value = Date.now(); });
 let h;
 onMounted(() => (h = setInterval(() => (now.value = Date.now()), 1000)));
 onBeforeUnmount(() => clearInterval(h));
 const elapsed = computed(() => {
     if (!timer.value) return '';
-    const s = Math.max(0, Math.floor((now.value - new Date(timer.value.started_at).getTime()) / 1000));
+    const s = Math.max(0, Number(timer.value.elapsed ?? 0) + Math.floor((now.value - heardAt.value) / 1000));
     const pad = (n) => String(n).padStart(2, '0');
     return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 });

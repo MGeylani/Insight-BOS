@@ -152,15 +152,15 @@ class HrAttendanceTest extends TestCase
         $this->assertSame(0, TimeOff::count());
     }
 
-    public function test_reject_half_day_and_allowance_override(): void
+    public function test_reject_whole_days_and_allowance_override(): void
     {
         $hr = $this->userWith(['hr.view' => 'all', 'hr.edit' => 'all', 'hr.approve_leave' => 'all']);
         $u = $this->staff();
-        $this->actingAs($u)->post('/self/leave', ['leave_type_id' => $this->annual->id, 'starts_on' => '2026-12-08', 'ends_on' => '2026-12-09', 'half_day' => true])->assertSessionHasErrors('half_day');
-        $this->post('/self/leave', ['leave_type_id' => $this->annual->id, 'starts_on' => '2026-12-11', 'ends_on' => '2026-12-12'])->assertSessionHasErrors('starts_on'); // Fri–Sat
+        $this->actingAs($u)->post('/self/leave', ['leave_type_id' => $this->annual->id, 'starts_on' => '2026-12-11', 'ends_on' => '2026-12-12'])->assertSessionHasErrors('starts_on'); // Fri–Sat
         $this->post('/self/leave', ['leave_type_id' => $this->annual->id, 'starts_on' => '2026-12-08', 'ends_on' => '2026-12-08', 'half_day' => true])->assertSessionHasNoErrors();
         $r = LeaveRequest::first();
-        $this->assertSame(0.5, $r->days);
+        $this->assertSame(1.0, $r->days); // no half days: day leave is whole days
+        $this->assertFalse((bool) $r->half_day);
         $this->actingAs($hr)->post("/hr/leaves/{$r->id}/reject", [])->assertSessionHasErrors('note');
         $this->post("/hr/leaves/{$r->id}/reject", ['note' => 'موعد تسليم'])->assertRedirect();
         $this->assertSame('rejected', $r->fresh()->status);

@@ -120,7 +120,7 @@ class HrPolicyTest extends TestCase
         $this->assertSame('2027-01', $jan['window']);
 
         // Permission: 4 hours a month in hours.
-        $this->post('/self/leave', ['leave_type_id' => $perm->id, 'starts_on' => '2026-12-14', 'start_time' => '09:00', 'end_time' => '11:00'])->assertSessionHasNoErrors();
+        $this->post('/self/leave', ['leave_type_id' => $perm->id, 'starts_on' => '2026-12-14', 'start_time' => '09:00', 'end_time' => '11:00'])->assertRedirect()->assertSessionHasNoErrors();
         $this->post('/self/leave', ['leave_type_id' => $perm->id, 'starts_on' => '2026-12-14', 'start_time' => '10:00', 'end_time' => '10:30'])->assertSessionHasErrors('starts_on'); // overlaps
         $this->post('/self/leave', ['leave_type_id' => $perm->id, 'starts_on' => '2026-12-15', 'start_time' => '14:00', 'end_time' => '17:00'])->assertSessionHasErrors('leave_type_id'); // 3h > 2h left
         $this->post('/self/leave', ['leave_type_id' => $perm->id, 'starts_on' => '2026-12-18', 'start_time' => '09:00', 'end_time' => '10:00'])->assertSessionHasErrors('starts_on'); // Friday

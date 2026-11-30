@@ -25,7 +25,7 @@ use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
-/** Phase 7, step 3: contractors, half days, dated personal days, offboarding, review forms, subscription renewals. */
+/** Phase 7, step 3: contractors, hourly leave, dated personal days, offboarding, review forms, subscription renewals. */
 class Phase7HrTest extends TestCase
 {
     use RefreshDatabase;
@@ -80,44 +80,48 @@ class Phase7HrTest extends TestCase
         $this->assertNull($e->fresh()->vendor_id);
     }
 
-    public function test_half_day_position_decides_what_it_excuses(): void
+    public function test_hourly_leave_excuses_the_time_it_covers(): void
     {
-        $day = fn (User $u, string $in, string $out) => (function () use ($u, $in, $out) {
+        $permit = LeaveType::where('unit', 'hour')->first();
+        $day = function (User $u, string $in, string $out) {
             \App\Models\AttendanceSession::create(['user_id' => $u->id, 'check_in_at' => "2026-12-08 $in", 'check_out_at' => "2026-12-08 $out"]);
 
             return Attendance::days(collect([$u]), Carbon::parse('2026-12-08'), Carbon::parse('2026-12-08'))[$u->id]['2026-12-08'];
-        })();
-        $request = function (User $u, array $extra) {
-            $r = Leaves::request($u, ['leave_type_id' => $this->annual->id, 'starts_on' => '2026-12-08', 'ends_on' => '2026-12-08', 'half_day' => true] + $extra, $u);
+        };
+        $request = function (User $u, string $from, string $to) use ($permit) {
+            $r = Leaves::request($u, ['leave_type_id' => $permit->id, 'starts_on' => '2026-12-08', 'start_time' => $from, 'end_time' => $to], $u);
             $r->update(['status' => 'approved']);
 
             return $r;
         };
 
+        // Two hours at the start of the day: arriving inside them is not late; the rest of the day still counts.
         $a = User::factory()->create();
-        $this->assertSame('start', $request($a, ['half_part' => 'start'])->half_part);
-        $d = $day($a, '13:00', '16:00');
+        $r = $request($a, '09:00', '11:00');
+        $this->assertSame(120, $r->minutes);
+        $this->assertFalse((bool) $r->half_day);
+        $d = $day($a, '11:00', '16:00');
         $this->assertSame(0, $d['late_minutes']);
         $this->assertSame(60, $d['early_minutes']);
 
+        // Arriving after the permission ends: only the minutes past it are late.
         $b = User::factory()->create();
-        $request($b, ['half_part' => 'end']);
-        $d = $day($b, '10:00', '13:00');
+        $request($b, '09:00', '10:00');
+        $d = $day($b, '10:40', '17:00');
+        $this->assertSame(40, $d['late_minutes']);
+
+        // Hours at the end of the day excuse leaving early, not arriving late.
+        $c = User::factory()->create();
+        $request($c, '15:00', '17:00');
+        $d = $day($c, '10:00', '15:00');
         $this->assertSame(60, $d['late_minutes']);
         $this->assertSame(0, $d['early_minutes']);
-        $this->assertSame('end', $d['leave']['half_part']);
 
-        $c = User::factory()->create();
-        $r = $request($c, ['half_part' => 'time', 'start_time' => '11:00', 'end_time' => '15:00']);
-        $this->assertSame('11:00', $r->start_time);
-        $d = $day($c, '10:00', '16:00');
-        $this->assertSame(60, $d['late_minutes']);
-        $this->assertSame(60, $d['early_minutes']);
-        $this->assertSame(0.5, LeaveRequest::find($r->id)->days);
-
+        // A day-unit type takes whole days only, whatever the form sends.
         $e = User::factory()->create();
-        $this->actingAs($e)->post('/self/leave', ['leave_type_id' => $this->annual->id, 'starts_on' => '2026-12-09', 'ends_on' => '2026-12-09', 'half_day' => true, 'half_part' => 'time'])
-            ->assertSessionHasErrors('start_time');
+        $whole = Leaves::request($e, ['leave_type_id' => $this->annual->id, 'starts_on' => '2026-12-09', 'ends_on' => '2026-12-09', 'half_day' => true, 'half_part' => 'end'], $e);
+        $this->assertSame(1.0, $whole->days);
+        $this->assertFalse((bool) $whole->half_day);
     }
 
     public function test_personal_working_days_are_dated(): void
