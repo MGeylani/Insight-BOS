@@ -31,7 +31,8 @@ use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /**
- * Phase 9: payroll. November 2026 has 22 working days (Sunday–Thursday), so a 2,200 USD salary is 100 USD a day.
+ * Phase 9: payroll. A month is paid as 30 days: a 2,200 USD salary is 73.33 USD a day and 0.1528 USD a minute (÷ 480).
+ * November 2026 has 22 working days (Sunday–Thursday; Friday and Saturday off).
  */
 class PayrollTest extends TestCase
 {
@@ -135,18 +136,18 @@ class PayrollTest extends TestCase
         $this->assertSame(['2026-11-01', '2026-12-01'], [$run->period->toDateString(), $run->pay_date->toDateString()]);
         $this->assertSame([$this->ali->id], $run->lines()->pluck('user_id')->all());
         $l = $this->line($run, $this->ali);
-        $this->assertSame([22, 22], [$l->work_days, $l->employed_days]);
+        $this->assertSame([22, 30], [$l->work_days, $l->employed_days]);
         $this->assertSame('Ziraat · TR00 0001', $l->payout);
         $this->assertSame('transfer', $l->payment_method);
         $this->assertSame(2200.0, (float) $this->item($l, 'base')->amount);
         $this->assertSame(150.0, (float) $this->item($l, 'bonus')->amount);
         $this->assertSame([100.0, 1000.0], [(float) $this->item($l, 'commission')->amount, (float) $this->item($l, 'commission')->quantity]);
-        $this->assertSame([200.0, 2.0], [(float) $this->item($l, 'absence')->amount, (float) $this->item($l, 'absence')->quantity]);
-        $this->assertSame(100.0, (float) $this->item($l, 'unpaid_leave')->amount);
-        $this->assertSame([15.63, 75.0], [(float) $this->item($l, 'lateness')->amount, (float) $this->item($l, 'lateness')->quantity]); // (45 late + 30 early) × 100 / 480
+        $this->assertSame([146.67, 2.0], [(float) $this->item($l, 'absence')->amount, (float) $this->item($l, 'absence')->quantity]);
+        $this->assertSame(73.33, (float) $this->item($l, 'unpaid_leave')->amount);
+        $this->assertSame([11.46, 75.0], [(float) $this->item($l, 'lateness')->amount, (float) $this->item($l, 'lateness')->quantity]); // (45 late + 30 early) × 73.33 / 480
         $this->assertSame(['late' => 45, 'early' => 30, 'covered' => 0], $this->item($l, 'lateness')->meta);
         $this->assertSame(200.0, (float) $this->item($l, 'advance')->amount);
-        $this->assertSame(1934.37, $l->net()); // 2,450 − 515.63
+        $this->assertSame(2018.54, $l->net()); // 2,450 − 431.46
 
         // The HR policy «late minutes use the monthly permission balance»: 75 minutes fit in the 4 hours, so no deduction.
         Setting::put('hr.deduct_lateness', true);
@@ -175,7 +176,7 @@ class PayrollTest extends TestCase
         $this->attend($this->ali);
 
         $l = $this->line($this->create(), $sara);
-        $this->assertSame([22, 11], [$l->work_days, $l->employed_days]);
+        $this->assertSame([22, 15], [$l->work_days, $l->employed_days]); // 16–30 November: 15 calendar days ÷ 30
         $this->assertSame([500.0, 50.0], [(float) $this->item($l, 'base')->amount, (float) $this->item($l, 'allowances')->amount]);
         $this->assertNull($this->item($l, 'absence')); // the days before she started are not absences
     }
@@ -189,12 +190,12 @@ class PayrollTest extends TestCase
         $this->actingAs($this->hr)->post("/hr/payroll/{$run->id}/rebuild");
         $absence->refresh();
         $this->assertTrue($absence->edited);
-        $this->assertSame([100.0, 200.0], [(float) $absence->amount, (float) $absence->suggested]);
+        $this->assertSame([100.0, 146.67], [(float) $absence->amount, (float) $absence->suggested]);
 
         $this->actingAs($this->hr)->post("/hr/payroll/items/{$absence->id}/reset")->assertSessionHasNoErrors();
         $absence->refresh();
         $this->assertFalse($absence->edited);
-        $this->assertSame(200.0, (float) $absence->amount);
+        $this->assertSame(146.67, (float) $absence->amount);
     }
 
     public function test_submit_approve_pay_books_one_expense_and_recovers_the_advance(): void
@@ -297,5 +298,44 @@ class PayrollTest extends TestCase
         $this->assertSame(200.0, $adv->nextDeduction());
         $this->assertSame('2027-01', $adv->repayStart()->format('Y-m'));
         $this->assertTrue($this->ali->notifications()->where('data->kind', 'payroll.advance_decided')->exists());
+    }
+
+    public function test_weekends_between_unpaid_days_are_charged_and_the_month_is_capped_at_30_days(): void
+    {
+        $unpaid = LeaveType::where('is_paid', false)->value('id');
+        $leave = fn (string $from, string $to) => LeaveRequest::create(['user_id' => $this->ali->id, 'leave_type_id' => $unpaid,
+            'starts_on' => $from, 'ends_on' => $to, 'days' => 1, 'status' => 'approved']);
+        // Unpaid leave Thursday 5 and Sunday 8 (two requests); absent Thursday 12 and Sunday 15; absent Tuesday 17 alone.
+        $this->attend($this->ali, ['2026-11-05', '2026-11-08', '2026-11-12', '2026-11-15', '2026-11-17']);
+        $leave('2026-11-05', '2026-11-05');
+        $leave('2026-11-08', '2026-11-08');
+
+        $l = $this->line($this->create(), $this->ali);
+        $this->assertSame([4.0, ['bridged' => 2]], [(float) $this->item($l, 'unpaid_leave')->quantity, $this->item($l, 'unpaid_leave')->meta]);
+        $this->assertSame('إجازة بدون أجر (4 أيام، منها يوما عطلة)', $this->item($l, 'unpaid_leave')->label);
+        $this->assertSame([5.0, ['bridged' => 2]], [(float) $this->item($l, 'absence')->quantity, $this->item($l, 'absence')->meta]);
+        $this->assertSame(366.67, (float) $this->item($l, 'absence')->amount); // 5 × 73.33
+
+        // Before sending, the employee sees what a Thursday–Sunday unpaid leave costs.
+        $this->actingAs($this->ali)->getJson("/self/leave/preview?leave_type_id=$unpaid&starts_on=2026-12-03&ends_on=2026-12-06")
+            ->assertExactJson(['days' => 2, 'charged' => 4, 'bridged' => 2]);
+        $annual = LeaveType::where('is_paid', true)->where('unit', 'day')->value('id');
+        $this->actingAs($this->ali)->getJson("/self/leave/preview?leave_type_id=$annual&starts_on=2026-12-03&ends_on=2026-12-06")->assertContent('{}');
+    }
+
+    public function test_a_whole_month_unpaid_takes_the_whole_salary_and_no_more(): void
+    {
+        LeaveRequest::create(['user_id' => $this->ali->id, 'leave_type_id' => LeaveType::where('is_paid', false)->value('id'),
+            'starts_on' => '2026-10-29', 'ends_on' => '2026-12-03', 'days' => 26, 'status' => 'approved']);
+        $l = $this->line($this->create(), $this->ali);
+        $this->assertSame(30.0, (float) $this->item($l, 'unpaid_leave')->quantity); // 30 calendar days, capped
+        $this->assertSame(0.0, $l->net());
+    }
+
+    public function test_hourly_cost_defaults_to_salary_over_22_days_of_8_hours(): void
+    {
+        $this->assertSame('12.50', $this->ali->hourlyCost()); // 2,200 ÷ 176
+        $this->ali->employee->update(['hourly_cost' => 20]);
+        $this->assertSame('20.00', $this->ali->fresh()->hourlyCost());
     }
 }

@@ -127,6 +127,44 @@ class Leaves
         return $r;
     }
 
+    /**
+     * What an unpaid day leave will cost in payroll days: its working days plus the weekends and holidays it bridges —
+     * inside the range, or between it and another unpaid leave (pending or approved) right next to it.
+     * Null for paid or hourly types (their weekends are never charged).
+     *
+     * @return array{days: int, charged: int, bridged: int}|null
+     */
+    public static function unpaidCharge(User $user, LeaveType $type, CarbonInterface|string $from, CarbonInterface|string $to): ?array
+    {
+        if ($type->is_paid || $type->unit === 'hour') {
+            return null;
+        }
+        $from = Carbon::parse($from)->startOfDay();
+        $to = Carbon::parse($to)->startOfDay();
+        $days = self::workingDays($user, $from, $to);
+        $bridged = 0;
+        for ($d = $from->copy(); $d->lt($to); $d->addDay()) {
+            $bridged += Schedule::isWorkDay($user, $d) ? 0 : 1;
+        }
+        // Next to another unpaid leave: the non-working stretch between them is charged too.
+        $unpaidOn = fn (string $date) => LeaveRequest::where('user_id', $user->id)->whereIn('status', ['pending', 'approved'])
+            ->whereHas('type', fn ($q) => $q->where('is_paid', false)->where(fn ($q) => $q->whereNull('unit')->orWhere('unit', 'day')))
+            ->whereDate('starts_on', '<=', $date)->whereDate('ends_on', '>=', $date)->exists();
+        foreach ([-1, 1] as $step) {
+            $gap = 0;
+            $x = ($step < 0 ? $from : $to)->copy()->addDays($step);
+            while ($gap < 14 && ! Schedule::isWorkDay($user, $x)) {
+                $gap++;
+                $x->addDays($step);
+            }
+            if ($gap && $unpaidOn($x->toDateString())) {
+                $bridged += $gap;
+            }
+        }
+
+        return ['days' => $days, 'charged' => $days + $bridged, 'bridged' => $bridged];
+    }
+
     /** An hourly permission (late arrival, leaving early, an errand) on one working day. @param array<string, mixed> $data */
     private static function requestHours(User $user, LeaveType $type, Carbon $day, array $data, User $by): LeaveRequest
     {

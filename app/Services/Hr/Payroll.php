@@ -32,12 +32,14 @@ use Illuminate\Validation\ValidationException;
  *   net = base + allowances + bonuses + sales commission − deductions − advance instalments
  *
  * Who: people with an HR record on a monthly salary (base > 0), employed during the month; contractors
- * (employment_type freelancer) are paid through vendor bills and never appear here. A person hired or leaving
- * mid-month gets base and allowances pro rata to their working days in the month.
+ * (employment_type freelancer) are paid through vendor bills and never appear here.
  *
- * Automatic deductions (each a switch in the settings), at the day rate = (base + allowances) ÷ working days:
+ * A month is paid as 30 days (weekends are the employee's right): day = (base + allowances) ÷ 30, a minute = day ÷ 480.
+ * Someone hired or leaving mid-month gets calendar days in service ÷ 30 (the whole month = the whole salary).
+ * Automatic deductions (each a switch in the settings):
  *   absence      — a past working day with no attendance and no approved leave (Attendance::days)
  *   unpaid_leave — working days covered by approved leave of an unpaid type (day units)
+ *   …and the weekends / holidays between two such days (Thursday + Sunday = 4 days); capped at 30 days a month.
  *   lateness     — late-arrival + early-leave minutes at day rate ÷ scheduled minutes; with the HR policy «deduct lateness from the
  *                  permission balance» on, the minutes the monthly permission balance still covers are excused.
  *
@@ -52,6 +54,15 @@ use Illuminate\Validation\ValidationException;
 class Payroll
 {
     public const STATUSES = ['draft', 'review', 'approved', 'paid'];
+
+    /** A month is paid as 30 days: a day = salary ÷ 30 (weekends are the employee's right). */
+    public const MONTH_DAYS = 30;
+
+    /** A minute of lateness = salary ÷ 30 ÷ 8 ÷ 60 (it counts like absence). */
+    public const DAY_MINUTES = 480;
+
+    /** How far past a non-working stretch to look for the working day on its other side. */
+    private const BRIDGE_REACH = 14;
 
     // ── Settings ──────────────────────────────────────────────────────
 
@@ -185,15 +196,18 @@ class Payroll
     {
         $users = $people->map->user->filter()->values();
         $to = $period->copy()->endOfMonth();
+        // A weekend or holiday next to the month's edge is charged when the working days around it are unpaid,
+        // so attendance and leave are read a little beyond the month.
+        [$wideFrom, $wideTo] = [$period->copy()->subDays(self::BRIDGE_REACH), $to->copy()->addDays(self::BRIDGE_REACH)];
 
         return [
             'period' => $period,
             'settings' => self::settings(),
-            'days' => $users->isEmpty() ? [] : Attendance::days($users, $period, $to),
+            'days' => $users->isEmpty() ? [] : Attendance::days($users, $wideFrom, $wideTo),
             'collected' => self::collected($period, $to),
             'unpaid' => LeaveRequest::with('type:id,is_paid,unit')->whereIn('user_id', $users->pluck('id'))->where('status', 'approved')
                 ->whereHas('type', fn ($q) => $q->where('is_paid', false)->where(fn ($q) => $q->whereNull('unit')->orWhere('unit', 'day')))
-                ->whereDate('starts_on', '<=', $to)->whereDate('ends_on', '>=', $period)->get()->groupBy('user_id'),
+                ->whereDate('starts_on', '<=', $wideTo)->whereDate('ends_on', '>=', $wideFrom)->get()->groupBy('user_id'),
             'adjustments' => PayrollAdjustment::whereIn('user_id', $users->pluck('id'))->whereDate('period', $period)->orderBy('id')->get()->groupBy('user_id'),
             'advances' => Advance::posted()->where('kind', 'salary_advance')->whereIn('user_id', $users->pluck('id'))->orderBy('date')->orderBy('id')->get()->groupBy('user_id'),
         ];
@@ -214,23 +228,31 @@ class Payroll
         $baseUsd = round((float) $e->base_salary / $fx, 2);
         $allowUsd = round((float) $e->allowances / $fx, 2);
 
+        $hire = $e->hire_date?->toDateString();
+        $last = $e->end_date?->toDateString();
+        $inService = fn (string $d) => (! $hire || $d >= $hire) && (! $last || $d <= $last);
         $workDates = [];
         for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
             if (Schedule::isWorkDay($user, $d)) {
                 $workDates[] = $d->toDateString();
             }
         }
-        $employed = array_values(array_filter($workDates, fn ($d) => (! $e->hire_date || $d >= $e->hire_date->toDateString()) && (! $e->end_date || $d <= $e->end_date->toDateString())));
+        $employed = array_values(array_filter($workDates, $inService));
         $work = count($workDates);
-        $factor = $work ? count($employed) / $work : 0;
-        $dayRate = $work ? ($baseUsd + $allowUsd) / $work : 0;
-        $dayMinutes = max(1, Schedule::forDate($period)->dayMinutes());
+        // Salary for the days in service: the whole month is the whole salary; otherwise calendar days ÷ 30.
+        $start = $hire && $hire > $from->toDateString() ? Carbon::parse($hire) : $from->copy();
+        $end = $last && $last < $to->toDateString() ? Carbon::parse($last) : $to->copy();
+        $whole = $start->isSameDay($from) && $end->isSameDay($to);
+        $served = $whole ? self::MONTH_DAYS : min(self::MONTH_DAYS, max(0, (int) $start->diffInDays($end) + 1));
+        $factor = $served / self::MONTH_DAYS;
+        $dayRate = ($baseUsd + $allowUsd) / self::MONTH_DAYS;
+        $dayMinutes = self::DAY_MINUTES;
 
         $new = ! $line->exists;
         $line->fill([
             'employee_id' => $e->id, 'department_id' => $e->department_id, 'job_title' => $e->job_title,
             'base_salary' => $e->base_salary, 'allowances' => $e->allowances ?? 0, 'pay_currency' => $currency, 'fx_rate' => $fx,
-            'work_days' => $work, 'employed_days' => count($employed), 'day_rate' => round($dayRate, 4), 'day_minutes' => $dayMinutes,
+            'work_days' => $work, 'employed_days' => $served, 'day_rate' => round($dayRate, 4), 'day_minutes' => $dayMinutes,
             'payout' => $e->payout(),
         ]);
         if ($new) {
@@ -247,8 +269,8 @@ class Payroll
             $item = ['kind' => $kind, 'direction' => $direction, 'label' => $extra['label'] ?? $label, 'amount' => round(max(0, $amount), 2)] + $extra;
             $want[$kind.':'.($extra['advance_id'] ?? $extra['adjustment_id'] ?? '')] = $item;
         };
-        $prorated = count($employed) < $work ? ['meta' => ['work_days' => $work, 'employed_days' => count($employed)]] : [];
-        $put('base', $baseUsd * $factor, ['quantity' => count($employed), 'meta' => ['salary' => (float) $e->base_salary, 'currency' => $currency, 'fx' => $fx, 'work_days' => $work]]);
+        $prorated = $whole ? [] : ['quantity' => $served, 'meta' => ['served_days' => $served]];
+        $put('base', $baseUsd * $factor, ['quantity' => $served, 'meta' => ['salary' => (float) $e->base_salary, 'currency' => $currency, 'fx' => $fx, 'served_days' => $whole ? null : $served]]);
         if ($allowUsd > 0) {
             $put('allowances', $allowUsd * $factor, $prorated);
         }
@@ -265,23 +287,19 @@ class Payroll
             ]);
         }
 
-        $days = $ctx['days'][$e->user_id] ?? [];
+        $days = collect($ctx['days'][$e->user_id] ?? [])->keyBy('date');
         $inEmployment = fn (string $d) => in_array($d, $employed, true);
-        if ($s['deduct_absence']) {
-            $absent = collect($days)->filter(fn ($d) => $d['absent'] && $inEmployment($d['date']))->count();
-            if ($absent) {
-                $put('absence', $absent * $dayRate, ['quantity' => $absent, 'rate' => $dayRate, 'label' => "غياب بلا إذن ({$absent} ".($absent === 1 ? 'يوم' : 'أيام').')']);
-            }
-        }
-        if ($s['deduct_unpaid_leave']) {
-            $unpaid = collect($employed)->filter(fn ($d) => ($ctx['unpaid'][$e->user_id] ?? collect())
-                ->contains(fn ($l) => $l->starts_on->toDateString() <= $d && $l->ends_on->toDateString() >= $d))->count();
-            if ($unpaid) {
-                $put('unpaid_leave', $unpaid * $dayRate, ['quantity' => $unpaid, 'rate' => $dayRate, 'label' => "إجازة بدون أجر ({$unpaid} ".($unpaid === 1 ? 'يوم' : 'أيام').')']);
+        foreach (self::unpaidDays($user, $days, $ctx['unpaid'][$e->user_id] ?? collect(), $s, $inService, $from, $to, $served) as $kind => $n) {
+            if ($n['days'] > 0) {
+                $what = $kind === 'absence' ? 'غياب بلا إذن' : 'إجازة بدون أجر';
+                $put($kind, $n['days'] * $dayRate, [
+                    'quantity' => $n['days'], 'rate' => $dayRate, 'meta' => ['bridged' => $n['bridged']],
+                    'label' => "$what (".self::daysWord($n['days']).($n['bridged'] ? '، منها '.self::daysWord($n['bridged'], 'عطلة') : '').')',
+                ]);
             }
         }
         if ($s['deduct_lateness']) {
-            $in = collect($days)->filter(fn ($d) => $inEmployment($d['date']));
+            $in = $days->filter(fn ($d) => $d['date'] >= $from->toDateString() && $d['date'] <= $to->toDateString() && $inEmployment($d['date']));
             $arrive = (int) $in->sum('late_minutes');
             $leave = (int) $in->sum('early_minutes');
             $late = $arrive + $leave;
@@ -318,6 +336,87 @@ class Payroll
         }
         // What is no longer proposed goes, unless someone decided it by hand.
         $have->reject->edited->each->delete();
+    }
+
+    /**
+     * Unpaid days in the month: working days of unexcused absence or unpaid (day) leave, plus the weekends and
+     * holidays sitting between two such days (Thursday + Sunday off unpaid = 4 days). Each bridged day goes with
+     * the unpaid day before it. Never more than 30 days or the days in service.
+     *
+     * @param  Collection<string, array<string, mixed>>  $days  Attendance::days keyed by date
+     * @param  Collection<int, LeaveRequest>  $leaves  approved unpaid day leave
+     * @param  array<string, mixed>  $s  settings
+     * @return array{absence: array{days: int, bridged: int}, unpaid_leave: array{days: int, bridged: int}}
+     */
+    private static function unpaidDays(User $user, Collection $days, Collection $leaves, array $s, callable $inService, Carbon $from, Carbon $to, int $served): array
+    {
+        $out = ['absence' => ['days' => 0, 'bridged' => 0], 'unpaid_leave' => ['days' => 0, 'bridged' => 0]];
+        // What a date is: 'absence' | 'unpaid_leave' | null (worked, paid leave, or not counted).
+        $kindOf = function (string $d) use ($days, $leaves, $s, $inService) {
+            if (! $inService($d)) {
+                return null;
+            }
+            if ($s['deduct_unpaid_leave'] && $leaves->contains(fn ($l) => $l->starts_on->toDateString() <= $d && $l->ends_on->toDateString() >= $d)) {
+                return 'unpaid_leave';
+            }
+
+            return $s['deduct_absence'] && ($days[$d]['absent'] ?? false) ? 'absence' : null;
+        };
+        $neighbour = function (Carbon $d, int $step) use ($user) {
+            for ($i = 0, $x = $d->copy()->addDays($step); $i < self::BRIDGE_REACH; $i++, $x->addDays($step)) {
+                if (Schedule::isWorkDay($user, $x)) {
+                    return $x->toDateString();
+                }
+            }
+
+            return null;
+        };
+        for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
+            $date = $d->toDateString();
+            if (Schedule::isWorkDay($user, $d)) {
+                if ($k = $kindOf($date)) {
+                    $out[$k]['days']++;
+                }
+
+                continue;
+            }
+            if (! $inService($date)) {
+                continue;
+            }
+            $before = $neighbour($d, -1);
+            $after = $neighbour($d, 1);
+            if ($before && $after && ($k = $kindOf($before)) && $kindOf($after)) {
+                $out[$k]['days']++;
+                $out[$k]['bridged']++;
+            }
+        }
+        // The cap: bridged days give way first, then absence.
+        $over = $out['absence']['days'] + $out['unpaid_leave']['days'] - min(self::MONTH_DAYS, $served);
+        foreach (['absence', 'unpaid_leave'] as $k) {
+            $cut = min(max(0, $over), $out[$k]['bridged']);
+            $out[$k]['days'] -= $cut;
+            $out[$k]['bridged'] -= $cut;
+            $over -= $cut;
+        }
+        foreach (['absence', 'unpaid_leave'] as $k) {
+            $cut = min(max(0, $over), $out[$k]['days']);
+            $out[$k]['days'] -= $cut;
+            $over -= $cut;
+        }
+
+        return $out;
+    }
+
+    private static function daysWord(int $n, string $noun = 'يوم'): string
+    {
+        $plural = $noun === 'يوم' ? 'أيام' : 'أيام عطلة';
+
+        return match (true) {
+            $n === 1 => $noun === 'يوم' ? 'يوم' : 'يوم عطلة',
+            $n === 2 => $noun === 'يوم' ? 'يومان' : 'يوما عطلة',
+            $n <= 10 => "$n $plural",
+            default => "$n ".($noun === 'يوم' ? 'يوماً' : 'يوم عطلة'),
+        };
     }
 
     /** Late + early minutes the monthly permission balance still covers (HR policy «deduct lateness from the balance»). */

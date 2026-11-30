@@ -78,6 +78,17 @@ class SelfServiceController extends Controller
         ]);
     }
 
+    /** How many payroll days an unpaid leave will cost (weekends between unpaid days count). */
+    public function leavePreview(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $data = $request->validate(['leave_type_id' => ['required', 'exists:leave_types,id'], 'starts_on' => ['required', 'date'], 'ends_on' => ['required', 'date', 'after_or_equal:starts_on']]);
+        if (Carbon::parse($data['starts_on'])->diffInDays(Carbon::parse($data['ends_on'])) > 120) {
+            return response()->json(null);
+        }
+
+        return response()->json(Leaves::unpaidCharge($request->user(), LeaveType::findOrFail($data['leave_type_id']), $data['starts_on'], $data['ends_on']));
+    }
+
     public function storeLeave(Request $request): RedirectResponse
     {
         $data = $request->validate([

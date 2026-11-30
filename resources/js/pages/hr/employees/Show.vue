@@ -149,7 +149,7 @@ const openKinds = (kind) => props.checklists.some((c) => c.kind === kind && !c.c
                     <dl class="space-y-2 text-sm">
                         <div class="flex justify-between"><dt class="text-slate-500">{{ vocab.pay_types[e.pay.pay_type] }}</dt><dd class="num font-medium">{{ money(e.pay.base_salary, e.pay.pay_currency) }}</dd></div>
                         <div class="flex justify-between"><dt class="text-slate-500">البدلات</dt><dd class="num font-medium">{{ money(e.pay.allowances, e.pay.pay_currency) }}</dd></div>
-                        <div class="flex justify-between"><dt class="text-slate-500">تكلفة الساعة</dt><dd class="num font-medium">{{ money(e.pay.hourly_cost) }}</dd></div>
+                        <div class="flex justify-between"><dt class="text-slate-500">تكلفة الساعة</dt><dd class="num font-medium"><template v-if="e.pay.hourly_cost !== null">{{ money(e.pay.hourly_cost) }}</template><template v-else-if="e.pay.hourly_cost_auto !== null">{{ money(e.pay.hourly_cost_auto) }} <span class="text-xs font-normal text-slate-500">(تلقائي: الراتب ÷ 22 ÷ 8)</span></template><template v-else>—</template></dd></div>
                         <div v-if="e.pay.commission_rate" class="flex justify-between"><dt class="text-slate-500">عمولة المبيعات</dt><dd class="num font-medium">{{ e.pay.commission_rate }}%</dd></div>
                         <div class="flex justify-between gap-3"><dt class="text-slate-500">الصرف</dt><dd class="text-end">{{ vocab.payment_methods[e.pay.pay_method] ?? '—' }}<p v-if="e.pay.payout" class="text-xs text-slate-500">{{ e.pay.payout }}</p></dd></div>
                     </dl>
