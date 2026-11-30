@@ -20,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\RestrictGuests::class,
             \App\Http\Middleware\TouchLastSeen::class,
         ]);
+        // One-click unsubscribe (RFC 8058) is a POST from the mail provider, protected by the signed URL instead.
+        $middleware->validateCsrfTokens(except: ['mail/unsubscribe/*']);
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo(fn () => route('dashboard'));
     })

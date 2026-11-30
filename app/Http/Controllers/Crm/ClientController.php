@@ -70,6 +70,9 @@ class ClientController extends CrmController
                 ...$client->only('id', 'name', 'legal_name', 'type', 'industry', 'email', 'phone', 'website', 'country', 'city', 'address', 'tax_number', 'currency', 'source', 'owner_id', 'notes', 'task_prefix', 'is_internal'),
                 'owner' => $client->owner?->only('id', 'name'),
                 'creator' => $client->creator?->only('id', 'name'),
+                'mail_opt_out' => $client->mail_opt_out,
+                'mail_opt_out_at' => $client->mail_opt_out_at?->toIso8601String(),
+                'mail_opt_out_source' => $client->mail_opt_out_source,
                 'created_at' => $client->created_at->toIso8601String(),
                 'can_edit' => $client->isVisibleTo($request->user(), 'crm.edit'),
             ],
@@ -156,5 +159,15 @@ class ClientController extends CrmController
         }
 
         return $data;
+    }
+
+    /** «لا يستخدم البريد»: stop (or resume) automatic emails to this client. Emails sent by hand are not affected. */
+    public function mail(Request $request, Client $client): RedirectResponse
+    {
+        $this->authorizeRecord($client, 'crm.edit');
+        $data = $request->validate(['opt_out' => ['required', 'boolean']]);
+        \App\Services\Mail\ClientMail::optOut($client, (bool) $data['opt_out'], 'team', $request->user());
+
+        return back()->with('success', $data['opt_out'] ? 'أُوقف البريد التلقائي لهذا العميل.' : 'أُعيد البريد التلقائي لهذا العميل.');
     }
 }

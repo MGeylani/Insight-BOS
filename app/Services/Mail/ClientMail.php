@@ -3,6 +3,7 @@
 namespace App\Services\Mail;
 
 use App\Models\Client;
+use App\Models\Contract;
 use App\Models\Deliverable;
 use App\Models\Invoice;
 use App\Models\OutboxMail;
@@ -10,12 +11,17 @@ use App\Models\Quote;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Finance\InvoicePdf;
+use App\Services\Finance\Receivables;
+use App\Services\Finance\StatementPdf;
+use App\Services\Sales\ContractPdf;
 use App\Services\Sales\QuotePdf;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Email to clients: an invoice or a quote with its PDF (from their pages), and the daily reminders
- * (deliverables waiting for the client's decision, overdue invoices). Replies go to the person who sent it.
+ * Email to clients: an invoice, a quote, a contract or the account statement with its PDF (sent by hand from their pages),
+ * and the daily reminders (deliverables waiting for the client's decision, overdue invoices). Replies go to the person who sent it.
+ * Automatic emails stop when the admin turns automatic email off, or for a client that does not use email (mail_opt_out,
+ * set by the team or by the client from the link in a reminder). Emails sent by hand are not affected.
  */
 class ClientMail
 {
@@ -35,21 +41,45 @@ class ClientMail
     }
 
     /** Form defaults for «إرسال بالبريد». @return array<string, mixed> */
-    public static function draft(Invoice|Quote $doc, User $by): array
+    public static function draft(Invoice|Quote|Contract $doc, User $by): array
     {
         // The page may have loaded the client with a few columns only.
-        $to = self::recipients(Client::findOrFail($doc->client_id), $doc->contact_id);
+        $client = Client::findOrFail($doc->client_id);
         $money = fn ($v) => number_format((float) $v, 2).' '.$doc->currency;
         if ($doc instanceof Invoice) {
             $subject = "فاتورة {$doc->number} — {$doc->title}";
             $message = "مرفق فاتورة {$doc->number} ({$doc->title}) بمبلغ {$money($doc->grandTotal())}".($doc->due_date ? '، تستحق في '.Outbox::ltr($doc->due_date) : '').'.'
                 .($doc->paidAmount() > 0 ? "\nالمدفوع {$money($doc->paidAmount())}، والمتبقي {$money($doc->balance())}." : '')
                 ."\n\nشكراً لتعاملكم معنا.";
-        } else {
+        } elseif ($doc instanceof Quote) {
             $subject = "عرض سعر {$doc->number} — {$doc->title}";
             $message = "مرفق عرض السعر {$doc->number} ({$doc->title}) بإجمالي {$money($doc->totals()['total'] ?? 0)}".($doc->valid_until ? '، صالح حتى '.Outbox::ltr($doc->valid_until) : '').'.'
                 ."\n\nيسعدنا الرد على أي استفسار.";
+        } else {
+            $subject = "عقد {$doc->number} — {$doc->title}";
+            $message = "مرفق العقد {$doc->number} ({$doc->title})".($doc->status === 'sent' ? ' للمراجعة والتوقيع' : '').'.'
+                .($doc->status === 'sent' ? "\nنرجو توقيعه وإعادته إلينا ردّاً على هذه الرسالة، أو التواصل معنا لأي ملاحظة." : '')
+                ."\n\nشكراً لثقتكم.";
         }
+
+        return self::form($client, $doc->contact_id, $subject, $message, Outbox::forRecord($doc), $by);
+    }
+
+    /** Form defaults for sending the client's statement. @return array<string, mixed> */
+    public static function statementDraft(Client $client, User $by, string $from, string $to): array
+    {
+        $st = Receivables::statement($client, $from, $to);
+        $message = 'مرفق كشف حسابكم لدينا من '.Outbox::ltr($from).' إلى '.Outbox::ltr($to).'.'
+            ."\nالرصيد المستحق في نهايته: ".number_format($st['closing'], 2).' USD.'
+            ."\n\nإن كان لديكم أي ملاحظة على الكشف فيسعدنا مراجعتها معكم.";
+
+        return self::form($client, null, "كشف حساب {$client->name} حتى {$to}", $message, Outbox::forRecord($client, 'client.statement'), $by);
+    }
+
+    /** @param list<array<string, mixed>> $sent @return array<string, mixed> */
+    private static function form(Client $client, ?int $contactId, string $subject, string $message, array $sent, User $by): array
+    {
+        $to = self::recipients($client, $contactId);
 
         return [
             'to' => $to[0]['email'] ?? '',
@@ -57,9 +87,10 @@ class ClientMail
             'subject' => $subject,
             'message' => $message,
             'recipients' => $to,
-            'sent' => Outbox::forRecord($doc),
+            'sent' => $sent,
             'from' => MailSettings::from()['address'],
             'reply_to' => $by->email,
+            'opted_out' => $client->mail_opt_out,
         ];
     }
 
@@ -104,20 +135,96 @@ class ClientMail
         return $mail;
     }
 
+    /** @param array{to: string, cc?: list<string>, subject: string, message: string} $data */
+    public static function sendContract(Contract $contract, User $by, array $data): OutboxMail
+    {
+        if ($contract->isDraft() || $contract->status === 'cancelled') {
+            throw ValidationException::withMessages(['to' => 'أصدر العقد للتوقيع أولاً؛ المسودة والملغى لا يُرسلان.']);
+        }
+        $value = $contract->totalValue();
+        $mail = Outbox::queue($data['to'], $data['subject'], [
+            'title' => 'عقد '.$contract->number,
+            'preview' => $contract->title,
+            'lines' => [trim($data['message'])],
+            'items' => array_values(array_filter([
+                ['title' => 'العقد', 'meta' => $contract->title],
+                $value > 0 ? ['title' => 'القيمة', 'meta' => number_format($value, 2).' '.$contract->currency] : null,
+                $contract->start_date ? ['title' => 'المدة', 'meta' => 'من '.Outbox::ltr($contract->start_date).($contract->end_date ? ' إلى '.Outbox::ltr($contract->end_date) : '')] : null,
+            ])),
+            'after' => ['المستند مرفق بصيغة PDF.'],
+            'signature' => self::signature($by),
+        ], [
+            'cc' => $data['cc'] ?? [], 'reply_to' => $by->email, 'record' => $contract, 'by' => $by, 'kind' => 'client.contract',
+            'name' => self::nameFor(Client::find($contract->client_id), $data['to']),
+            'attachments' => [['name' => ContractPdf::filename($contract), 'content' => ContractPdf::render($contract), 'mime' => 'application/pdf']],
+        ]) ?? throw ValidationException::withMessages(['to' => 'بريد المستلم غير صحيح.']);
+        ActivityLogger::log('crm.contract_emailed', $contract, "إرسال العقد {$contract->number} بالبريد إلى {$mail->to_email}", ['cc' => $mail->cc]);
+
+        return $mail;
+    }
+
+    /** @param array{to: string, cc?: list<string>, subject: string, message: string} $data */
+    public static function sendStatement(Client $client, User $by, string $from, string $to, array $data): OutboxMail
+    {
+        $st = Receivables::statement($client, $from, $to);
+        $mail = Outbox::queue($data['to'], $data['subject'], [
+            'title' => 'كشف حساب',
+            'preview' => $client->name,
+            'lines' => [trim($data['message'])],
+            'items' => [
+                ['title' => 'الفترة', 'meta' => 'من '.Outbox::ltr($from).' إلى '.Outbox::ltr($to)],
+                ['title' => 'الرصيد المستحق', 'meta' => number_format($st['closing'], 2).' USD'],
+            ],
+            'button' => self::portalButton($client, '/portal/invoices', 'فواتيركم في بوابة العملاء'),
+            'after' => ['الكشف مرفق بصيغة PDF.'],
+            'signature' => self::signature($by),
+        ], [
+            'cc' => $data['cc'] ?? [], 'reply_to' => $by->email, 'record' => $client, 'by' => $by, 'kind' => 'client.statement',
+            'name' => self::nameFor($client, $data['to']),
+            'attachments' => [['name' => StatementPdf::filename($client, $to), 'content' => StatementPdf::render($client, $from, $to), 'mime' => 'application/pdf']],
+        ]) ?? throw ValidationException::withMessages(['to' => 'بريد المستلم غير صحيح.']);
+        ActivityLogger::log('finance.statement_emailed', $client, "إرسال كشف حساب {$client->name} ({$from} — {$to}) بالبريد إلى {$mail->to_email}", ['cc' => $mail->cc]);
+
+        return $mail;
+    }
+
+    /** Automatic emails to this client allowed? (admin master switch + the client did not stop them) */
+    public static function automaticAllowed(?Client $client): bool
+    {
+        return MailSettings::automation()['enabled'] && $client && ! $client->mail_opt_out;
+    }
+
+    /** The «stop these emails» link (signed, no login) carried by automatic client emails. */
+    public static function unsubscribeUrl(Client $client): string
+    {
+        return \Illuminate\Support\Facades\URL::signedRoute('mail.unsubscribe', ['client' => $client->id]);
+    }
+
+    /** Stop (or resume) automatic emails to a client. $source: team | link */
+    public static function optOut(Client $client, bool $out, string $source, ?User $by = null): void
+    {
+        if ($client->mail_opt_out === $out) {
+            return;
+        }
+        $client->forceFill(['mail_opt_out' => $out, 'mail_opt_out_at' => $out ? now() : null, 'mail_opt_out_source' => $out ? $source : null])->saveQuietly();
+        ActivityLogger::log($out ? 'crm.client_mail_stopped' : 'crm.client_mail_resumed', $client,
+            ($out ? 'إيقاف البريد التلقائي للعميل' : 'إعادة البريد التلقائي للعميل').($source === 'link' ? ' (من رابط الإيقاف في البريد)' : ($by ? " بواسطة {$by->name}" : '')));
+    }
+
     /**
      * Daily: remind clients of deliverables waiting for their decision (first after N days, then every M days),
      * one email per portal account with everything waiting. @return int emails queued
      */
     public static function remindDeliverables(): int
     {
-        if (! MailSettings::clientReminders()['deliverables']) {
+        if (! MailSettings::clientReminders()['deliverables'] || ! MailSettings::automation()['enabled']) {
             return 0;
         }
         $after = (int) config('notify.client_reminders.deliverables_after_days', 2);
         $every = (int) config('notify.client_reminders.deliverables_every_days', 3);
         $n = 0;
         $clientIds = Deliverable::where('status', 'sent')->whereNotNull('sent_at')->where('sent_at', '<=', now()->subDays($after))->distinct()->pluck('client_id');
-        foreach (Client::whereIn('id', $clientIds)->get() as $client) {
+        foreach (Client::whereIn('id', $clientIds)->where('mail_opt_out', false)->get() as $client) {
             $recent = OutboxMail::where('kind', 'client.deliverables')->where('subject_type', $client->getMorphClass())->where('subject_id', $client->id)
                 ->where('created_at', '>', now()->subDays($every)->addHour())->exists();
             if ($recent) {
@@ -141,7 +248,7 @@ class ClientMail
                     ])->values()->all(),
                     'button' => ['label' => 'المراجعة في بوابة العملاء', 'url' => url('/portal/deliverables')],
                     'after' => ['ملاحظاتك تساعدنا على التسليم في الموعد. إن احتجت مساعدة فردّ على هذه الرسالة.'],
-                ], 'client.deliverables', ['record' => $client, 'reply_to' => $waiting->first()->project?->manager?->email]);
+                ], 'client.deliverables', ['record' => $client, 'reply_to' => $waiting->first()->project?->manager?->email, 'unsubscribe' => self::unsubscribeUrl($client)]);
                 $mail && $n++;
             }
         }
@@ -152,7 +259,7 @@ class ClientMail
     /** Daily: email the client about overdue invoices on set days past due, with the PDF. @return int */
     public static function remindInvoices(): int
     {
-        if (! MailSettings::clientReminders()['invoices']) {
+        if (! MailSettings::clientReminders()['invoices'] || ! MailSettings::automation()['enabled']) {
             return 0;
         }
         $days = (array) config('notify.client_reminders.invoice_days', [3, 14, 30]);
@@ -161,7 +268,7 @@ class ClientMail
             ->where(fn ($q) => $q->whereNull('client_reminded_on')->orWhereDate('client_reminded_on', '<', today()))
             ->get()->each(function (Invoice $i) use ($days, &$n) {
                 $late = (int) $i->due_date->diffInDays(today());
-                if (! in_array($late, $days, true) || ! $i->client) {
+                if (! in_array($late, $days, true) || ! $i->client || $i->client->mail_opt_out) {
                     return;
                 }
                 $to = self::recipients($i->client, $i->contact_id)[0] ?? null;
@@ -177,7 +284,7 @@ class ClientMail
                     'button' => self::portalButton($i->client, '/portal/invoices', 'الفواتير في بوابة العملاء'),
                     'signature' => trim(($i->owner?->name ?? '')."\n".(QuotePdf::company()['name'] ?: 'Insight Media')),
                 ], [
-                    'name' => $to['name'], 'record' => $i, 'kind' => 'client.invoice_overdue', 'reply_to' => $i->owner?->email,
+                    'name' => $to['name'], 'record' => $i, 'kind' => 'client.invoice_overdue', 'reply_to' => $i->owner?->email, 'unsubscribe' => self::unsubscribeUrl($i->client),
                     'attachments' => [['name' => InvoicePdf::filename($i), 'content' => InvoicePdf::render($i), 'mime' => 'application/pdf']],
                 ]);
                 $i->forceFill(['client_reminded_on' => today()])->saveQuietly();
@@ -202,8 +309,13 @@ class ClientMail
             'items' => $facts,
             'button' => $portalPath ? self::portalButton($doc->client, $portalPath, 'عرضها في بوابة العملاء') : null,
             'after' => ['المستند مرفق بصيغة PDF.'],
-            'signature' => trim($by->name."\n".(QuotePdf::company()['name'] ?: 'Insight Media')),
+            'signature' => self::signature($by),
         ];
+    }
+
+    private static function signature(User $by): string
+    {
+        return trim($by->name."\n".(QuotePdf::company()['name'] ?: 'Insight Media'));
     }
 
     /** A portal button only when the client has a portal account (and the portal shows finance for invoices). @return array{label: string, url: string}|null */

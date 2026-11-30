@@ -20,6 +20,9 @@ class ProfileController extends Controller
             // Portal accounts get their client emails only; no notification preferences.
             'notify' => $user->isPortal() ? null : [
                 'prefs' => \App\Services\Mail\NotificationPrefs::of($user),
+                'allowed' => \App\Services\Mail\NotificationPrefs::allowed($user),
+                'manager' => \App\Services\Mail\MailSettings::isManager($user),
+                'enabled' => \App\Services\Mail\MailSettings::automation()['enabled'],
                 'groups' => \App\Services\Mail\NotificationPrefs::groups(),
                 'channels' => config('notify.channels'),
                 'digest_at' => config('notify.digest_at'),

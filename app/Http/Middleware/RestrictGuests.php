@@ -33,7 +33,7 @@ class RestrictGuests
             return $next($request);
         }
         $name = $request->route()?->getName();
-        if ($name === null || in_array($name, self::ALLOWED, true) || str_starts_with($name, 'password.') || $name === 'login' || str_starts_with($name, 'review.')) {
+        if ($name === null || in_array($name, self::ALLOWED, true) || str_starts_with($name, 'password.') || $name === 'login' || str_starts_with($name, 'review.') || str_starts_with($name, 'mail.unsubscribe')) {
             return $next($request);
         }
         // Client portal accounts: the portal is their home.

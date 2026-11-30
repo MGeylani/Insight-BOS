@@ -23,7 +23,7 @@ class Client extends Model
 
     protected function casts(): array
     {
-        return ['is_internal' => 'boolean', 'task_seq' => 'integer'];
+        return ['is_internal' => 'boolean', 'task_seq' => 'integer', 'mail_opt_out' => 'boolean', 'mail_opt_out_at' => 'datetime'];
     }
 
     public function owner(): BelongsTo

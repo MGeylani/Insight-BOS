@@ -11,10 +11,30 @@ use Illuminate\Notifications\DatabaseNotification;
  */
 class NotificationPrefs
 {
-    /** @return array<string, array{label: string, hint: string, default: string}> */
+    /** @return array<string, array{label: string, hint: string, default: string, locked: bool}> */
     public static function groups(): array
     {
-        return collect(config('notify.groups'))->map(fn ($g) => ['label' => $g['label'], 'hint' => $g['hint'] ?? '', 'default' => $g['default']])->all();
+        return collect(config('notify.groups'))->map(fn ($g) => ['label' => $g['label'], 'hint' => $g['hint'] ?? '', 'default' => $g['default'], 'locked' => ! empty($g['locked'])])->all();
+    }
+
+    /**
+     * The channels this person may choose per group, after the admin's «الرسائل التلقائية»:
+     * in-app always; email when automatic email is on and the group's audience reaches them; the digest likewise
+     * and only when the digest's audience reaches them (managers by default).
+     *
+     * @return array<string, list<string>>
+     */
+    public static function allowed(User $user): array
+    {
+        $auto = MailSettings::automation();
+        $digest = $auto['enabled'] && MailSettings::reaches($auto['digest'], $user);
+        $out = [];
+        foreach ($auto['groups'] as $key => $audience) {
+            $mail = $auto['enabled'] && self::mailable($user) && MailSettings::reaches($audience, $user);
+            $out[$key] = array_values(array_filter(['app', $mail ? 'mail' : null, $mail && $digest ? 'digest' : null]));
+        }
+
+        return $out;
     }
 
     /** The group a notification kind belongs to: listed kinds first, then the first matching prefix. */
@@ -37,14 +57,26 @@ class NotificationPrefs
         return 'other';
     }
 
-    /** @return array<string, string> group => app | mail | digest */
-    public static function of(User $user): array
+    /** The person's choice per group (what they saved, else the default). @return array<string, string> group => app | mail | digest */
+    public static function chosen(User $user): array
     {
         $mine = (array) ($user->notify_prefs ?? []);
         $out = [];
         foreach (self::groups() as $key => $g) {
             $v = $mine[$key] ?? $g['default'];
             $out[$key] = array_key_exists($v, config('notify.channels')) ? $v : $g['default'];
+        }
+
+        return $out;
+    }
+
+    /** What actually applies: the choice, or in-app only where the admin does not allow it. @return array<string, string> */
+    public static function of(User $user): array
+    {
+        $allowed = self::allowed($user);
+        $out = [];
+        foreach (self::chosen($user) as $key => $c) {
+            $out[$key] = in_array($c, $allowed[$key] ?? ['app'], true) ? $c : 'app';
         }
 
         return $out;
@@ -58,9 +90,10 @@ class NotificationPrefs
     /** @param array<string, string> $prefs */
     public static function save(User $user, array $prefs): void
     {
-        $clean = [];
+        $allowed = self::allowed($user);
+        $clean = array_intersect_key((array) ($user->notify_prefs ?? []), self::groups());
         foreach (self::groups() as $key => $g) {
-            if (isset($prefs[$key]) && array_key_exists($prefs[$key], config('notify.channels'))) {
+            if (isset($prefs[$key]) && in_array($prefs[$key], $allowed[$key] ?? ['app'], true)) {
                 $clean[$key] = $prefs[$key];
             }
         }
@@ -93,6 +126,9 @@ class NotificationPrefs
      */
     public static function sendDigests(): int
     {
+        if (! MailSettings::automation()['enabled']) {
+            return 0;
+        }
         $n = 0;
         User::where('is_active', true)->whereNotNull('email')->get()->each(function (User $user) use (&$n) {
             if (! self::mailable($user)) {

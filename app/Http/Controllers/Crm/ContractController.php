@@ -114,6 +114,22 @@ class ContractController extends CrmController
         return redirect("/crm/contracts/{$contract->id}")->with('success', 'تم حفظ مسودة العقد.');
     }
 
+    /** Email the contract (PDF attached) through the outbox; replies go to the sender. */
+    public function email(Request $request, Contract $contract): RedirectResponse
+    {
+        $this->authorizeRecord($contract, 'crm.edit');
+        $data = $request->validate([
+            'to' => ['required', 'email', 'max:190'],
+            'cc' => ['array', 'max:5'],
+            'cc.*' => ['email', 'max:190'],
+            'subject' => ['required', 'string', 'max:200'],
+            'message' => ['required', 'string', 'max:5000'],
+        ]);
+        $mail = \App\Services\Mail\ClientMail::sendContract($contract, $request->user(), $data);
+
+        return back()->with('success', "أُضيف العقد إلى صندوق الصادر ويُرسل إلى {$mail->to_email} خلال دقيقة.");
+    }
+
     public function show(Request $request, Contract $contract): Response
     {
         $this->authorizeRecord($contract, 'crm.view');
@@ -158,6 +174,7 @@ class ContractController extends CrmController
                 'missing_rate' => $contract->isDraft() && ExchangeRates::rateFor($contract->currency) === null,
             ],
             'copies' => Contract::visibleTo($user)->where('source_contract_id', $contract->id)->get(['id', 'number', 'status']),
+            'mail' => ! $contract->isDraft() && $contract->status !== 'cancelled' && $contract->isVisibleTo($user, 'crm.edit') ? \App\Services\Mail\ClientMail::draft($contract, $user) : null,
             'project' => $this->projectLink($contract->project_id, $user),
             'files' => Attachments::payload($contract, $user),
             'invoices' => InvoiceLists::for($user, fn ($q) => $q->where('contract_id', $contract->id)),

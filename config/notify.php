@@ -6,12 +6,12 @@
  */
 return [
     'from_address' => env('MAIL_FROM_ADDRESS', 'no-reply@insightpromedia.com'),
-    'from_name' => 'Insight Media', // changeable in «البريد الصادر» (MAIL_FROM_NAME in .env is the app name)
+    'from_name' => 'Insight Media BOS', // changeable in «البريد الصادر» (MAIL_FROM_NAME in .env is not used)
 
     // Outbox: messages per run, attempts before «failed», how long sent mail is kept in the log.
     'batch' => 40,
     'max_attempts' => 5,
-    'keep_days' => 30,
+    'keep_days' => 366,
 
     // Daily digest time (the morning task summary goes out at 08:30, so this comes after it).
     'digest_at' => '08:45',
@@ -19,6 +19,9 @@ return [
     /*
      * Notification groups a person chooses a channel for: app (in-app only) | mail (in-app + email now)
      * | digest (in-app + one email a day). A kind matches the first group listing it in `kinds`, else by `prefixes`.
+     * `default` is the person's starting choice. Whether email is allowed at all, and to whom (everyone / managers / no one),
+     * is set by the admin in «البريد الصادر ← الرسائل التلقائية» (MailSettings::automation()). `locked` = in-app only, always.
+     * The daily digest is for managers by default (staff start on in-app only; a manager turns it on from «حسابي»).
      */
     'channels' => [
         'app' => 'داخل النظام فقط',
@@ -28,9 +31,9 @@ return [
     'groups' => [
         'mentions' => [
             'label' => 'الإسناد والإشارات',
-            'hint' => 'مهمة أُسندت إليك، إشارة @ باسمك، تعليق مسند إليك، رسالة خاصة.',
+            'hint' => 'مهمة أُسندت إليك، إشارة @ باسمك في مهمة أو قناة، تعليق مسند إليك.',
             'default' => 'mail',
-            'kinds' => ['task.assigned', 'task.mentioned', 'task.comment_assigned', 'chat.mention', 'chat.dm'],
+            'kinds' => ['task.assigned', 'task.mentioned', 'task.comment_assigned', 'chat.mention'],
         ],
         'approvals' => [
             'label' => 'بانتظار اعتمادي',
@@ -48,7 +51,7 @@ return [
         'tasks' => [
             'label' => 'تحديثات المهام',
             'hint' => 'التعليقات وتغيير الحالة والمواعيد والتذكيرات والأتمتة وملخص الصباح.',
-            'default' => 'digest',
+            'default' => 'app',
             'prefixes' => ['task.', 'timer.', 'timesheet.'],
         ],
         'portal' => [
@@ -66,7 +69,7 @@ return [
         'finance' => [
             'label' => 'المالية',
             'hint' => 'الفواتير المتأخرة، مسودات العقود الشهرية، تنبيهات الميزانيات.',
-            'default' => 'digest',
+            'default' => 'app',
             'prefixes' => ['finance.'],
         ],
         'sales' => [
@@ -78,19 +81,20 @@ return [
         'assets' => [
             'label' => 'الأصول والاشتراكات',
             'hint' => 'تجديد اشتراك، صيانة مستحقة، ضمان ينتهي، حجوزات.',
-            'default' => 'digest',
+            'default' => 'app',
             'prefixes' => ['assets.'],
         ],
         'chat' => [
             'label' => 'الدردشة',
-            'hint' => 'الردود في نقاشاتك وبقية رسائل القنوات.',
+            'hint' => 'الرسائل الخاصة والردود ورسائل القنوات: داخل النظام فقط.',
             'default' => 'app',
+            'locked' => true,
             'prefixes' => ['chat.'],
         ],
         'other' => [
             'label' => 'أخرى',
             'hint' => 'كل ما لم يدخل في المجموعات السابقة.',
-            'default' => 'digest',
+            'default' => 'app',
             'prefixes' => [''],
         ],
     ],
@@ -100,6 +104,13 @@ return [
      * deliverables waiting for the client's decision (first after N days, then every M days),
      * and overdue invoices on set days past due (with the PDF).
      */
+    // Defaults of «الرسائل التلقائية»: audience of the notification emails per group, and of the daily digest.
+    'automation' => [
+        'enabled' => true,
+        'audience' => 'all',          // all | managers | off (per group, changeable)
+        'digest' => 'managers',       // all | managers | off
+    ],
+
     'client_reminders' => [
         'deliverables' => true,
         'deliverables_after_days' => 2,

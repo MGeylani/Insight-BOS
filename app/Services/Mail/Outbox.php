@@ -24,7 +24,7 @@ class Outbox
      * Queue one email.
      *
      * @param  array<string, mixed>  $m  template content: title, greeting, lines[], items[{title, meta, url}], button{label, url}, after[], signature, preview, footer
-     * @param  array{name?: ?string, user?: ?User, kind?: string, cc?: list<string>, reply_to?: ?string, record?: ?Model, by?: ?User, attachments?: list<array{name: string, content: string, mime?: string}>}  $opts
+     * @param  array{name?: ?string, user?: ?User, kind?: string, cc?: list<string>, reply_to?: ?string, record?: ?Model, by?: ?User, unsubscribe?: ?string, attachments?: list<array{name: string, content: string, mime?: string}>}  $opts
      */
     public static function queue(string $to, string $subject, array $m, array $opts = []): ?OutboxMail
     {
@@ -48,7 +48,8 @@ class Outbox
             'user_id' => ($opts['user'] ?? null)?->id,
             'kind' => $opts['kind'] ?? 'general',
             'subject' => mb_substr($subject, 0, 250),
-            'html' => self::render(['subject' => $subject] + $m),
+            'html' => self::render(['subject' => $subject, 'unsubscribe' => $opts['unsubscribe'] ?? null] + $m),
+            'unsubscribe_url' => $opts['unsubscribe'] ?? null,
             'attachments' => $files ?: null,
             'subject_type' => $record ? $record->getMorphClass() : null,
             'subject_id' => $record?->getKey(),
@@ -140,7 +141,7 @@ class Outbox
         self::transmit(new OutboxMail(['to_email' => $to, 'subject' => $subject, 'html' => self::render(['subject' => $subject] + $m)]));
     }
 
-    /** Delete sent mail older than keep_days (and any temporary files left). */
+    /** Delete sent and failed mail older than keep_days (366: a year of history), and any temporary files left. */
     public static function prune(): int
     {
         $old = OutboxMail::where('created_at', '<', now()->subDays((int) config('notify.keep_days', 30)))->whereIn('status', ['sent', 'failed'])->get();
@@ -171,9 +172,10 @@ class Outbox
     }
 
     /** Mail already sent about a record (shown on invoices and quotes). @return list<array<string, mixed>> */
-    public static function forRecord(Model $record): array
+    public static function forRecord(Model $record, ?string $kind = null): array
     {
-        return OutboxMail::where('subject_type', $record->getMorphClass())->where('subject_id', $record->getKey())->latest('id')->limit(20)->get()
+        return OutboxMail::where('subject_type', $record->getMorphClass())->where('subject_id', $record->getKey())
+            ->when($kind, fn ($q) => $q->where('kind', $kind))->latest('id')->limit(20)->get()
             ->map(fn (OutboxMail $m) => [
                 ...$m->only('id', 'to_email', 'kind', 'status', 'error'),
                 'cc' => $m->cc ?? [],
@@ -194,6 +196,11 @@ class Outbox
             }
             if ($mail->reply_to) {
                 $msg->replyTo($mail->reply_to);
+            }
+            if ($mail->unsubscribe_url) {
+                // One-click unsubscribe (RFC 8058): Gmail and others show «إلغاء الاشتراك» next to the sender.
+                $msg->getSymfonyMessage()->getHeaders()->addTextHeader('List-Unsubscribe', "<{$mail->unsubscribe_url}>");
+                $msg->getSymfonyMessage()->getHeaders()->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
             }
             $html = $mail->html;
             if (str_contains($html, 'cid:logo')) {

@@ -10,7 +10,7 @@ class OutboxMail extends Model
 {
     protected $fillable = [
         'to_email', 'to_name', 'cc', 'reply_to', 'user_id', 'kind', 'subject', 'html', 'attachments',
-        'subject_type', 'subject_id', 'status', 'attempts', 'error', 'available_at', 'sent_at', 'created_by',
+        'subject_type', 'subject_id', 'status', 'attempts', 'error', 'available_at', 'sent_at', 'created_by', 'unsubscribe_url',
     ];
 
     protected function casts(): array

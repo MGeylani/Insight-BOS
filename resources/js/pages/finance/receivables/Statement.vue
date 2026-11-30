@@ -1,17 +1,18 @@
 <script setup>
 import { reactive, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
-import { FileSpreadsheet, Plus, AlertTriangle } from '@lucide/vue';
+import { FileSpreadsheet, FileDown, Plus, AlertTriangle } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Badge from '@/components/Badge.vue';
+import SendByEmail from '@/components/SendByEmail.vue';
 import FinanceTabs from '@/components/finance/FinanceTabs.vue';
 import { formatDate, formatNumber } from '@/lib/format';
 import { money, usd } from '@/lib/crm';
 import { useAuth } from '@/lib/auth';
 
-const props = defineProps({ client: Object, statement: Object, range: Object, can: Object });
+const props = defineProps({ client: Object, statement: Object, range: Object, can: Object, mail: Object });
 const { can: has } = useAuth();
 const r = reactive({ ...props.range });
 watch(r, () => router.get(`/finance/statements/${props.client.id}`, { ...r }, { preserveState: true, replace: true }));
@@ -23,6 +24,8 @@ const typeTone = { invoice: 'navy', receipt: 'green', refund: 'amber' };
     <AppLayout :title="`كشف حساب ${client.name}`">
         <PageHeader :title="`كشف حساب ${client.name}`" subtitle="الفواتير الصادرة (مدين) والمقبوضات (دائن)، بالدولار بسعر صرف كل مستند.">
             <template #actions>
+                <a :href="`/finance/statements/${client.id}/pdf?from=${range.from}&to=${range.to}`" target="_blank" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><FileDown class="size-4" /> PDF</a>
+                <SendByEmail v-if="mail" :key="`${range.from}-${range.to}`" :mail="mail" :url="`/finance/statements/${client.id}/email?from=${range.from}&to=${range.to}`" />
                 <a v-if="has('finance.export')" :href="`/finance/statements/${client.id}/xlsx?from=${r.from}&to=${r.to}`" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><FileSpreadsheet class="size-4" /> Excel</a>
                 <Btn v-if="can.receive && statement.open_invoices.length" :href="`/finance/payments/create?client_id=${client.id}`"><Plus class="size-4" /> سند قبض</Btn>
             </template>
