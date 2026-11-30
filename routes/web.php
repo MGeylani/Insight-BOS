@@ -121,6 +121,8 @@ Route::middleware('auth')->group(function () {
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::post('profile/sidebar', [ProfileController::class, 'sidebar'])->name('profile.sidebar');
+    // The short guide, by role.
+    Route::get('help', fn () => \Inertia\Inertia::render('Help', ['guide' => \App\Support\Guide::for(request()->user())]))->name('help');
     // «الإعدادات» in the sidebar: the first settings page this person may open.
     Route::get('settings', function (\Illuminate\Http\Request $request) {
         $pages = ['/admin/users' => 'users.view', '/admin/roles' => 'users.manage', '/admin/activity' => 'audit.view', '/settings/company' => 'settings.manage',
@@ -663,6 +665,10 @@ Route::middleware('auth')->group(function () {
 
     Route::prefix('settings')->name('settings.')->group(function () {
         Route::middleware('can:settings.manage')->group(function () {
+            // System status and backups.
+            Route::get('system', [\App\Http\Controllers\Settings\SystemController::class, 'index'])->name('system');
+            Route::post('system/backup', [\App\Http\Controllers\Settings\SystemController::class, 'backup'])->middleware('throttle:6,1')->name('system.backup');
+            Route::get('system/backups/{backup}', [\App\Http\Controllers\Settings\SystemController::class, 'download'])->name('system.backups.download');
             // Import from Excel / CSV at launch.
             Route::get('import', [\App\Http\Controllers\Settings\ImportController::class, 'index'])->name('import');
             Route::get('import/template/{type}', [\App\Http\Controllers\Settings\ImportController::class, 'template'])->name('import.template');

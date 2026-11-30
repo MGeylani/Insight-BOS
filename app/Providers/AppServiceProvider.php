@@ -41,6 +41,12 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // The status page shows how each scheduled command last went.
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskFinished::class,
+            fn ($e) => \App\Services\Ops\SystemStatus::recordTask((string) $e->task->command, $e->task->exitCode, $e->runtime));
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskFailed::class,
+            fn ($e) => \App\Services\Ops\SystemStatus::recordTask((string) $e->task->command, 1, null, $e->exception->getMessage()));
+
         // Every catalog permission ("module.action") is usable with Gate / can: middleware.
         Gate::before(function (User $user, string $ability) {
             if (Permissions::exists($ability)) {

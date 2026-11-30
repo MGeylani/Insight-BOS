@@ -135,3 +135,38 @@ Artisan::command('hr:offboard', function () {
 })->purpose('Stop access for people whose last working day has passed');
 
 \Illuminate\Support\Facades\Schedule::command('hr:offboard')->dailyAt('00:20')->withoutOverlapping();
+
+// Operations: a heartbeat for the status page, and the nightly database backup to the connected storage provider.
+\Illuminate\Support\Facades\Schedule::call(fn () => \App\Services\Ops\SystemStatus::beat())->everyMinute()->name('ops:heartbeat');
+
+Artisan::command('backup:run', function () {
+    $b = \App\Services\Ops\Backup::run();
+    $this->{$b->status === 'failed' ? 'error' : 'info'}("Backup {$b->name}: {$b->status}".($b->error ? " ({$b->error})" : ''));
+
+    return $b->status === 'failed' ? 1 : 0;
+})->purpose('Back up the database (and .env) to the connected storage provider');
+
+\Illuminate\Support\Facades\Schedule::command('backup:run')->dailyAt('02:30')->withoutOverlapping();
+
+// Restore a backup archive (or .sql dump) into the configured database. It REPLACES the data: use it on the
+// test site to rehearse a restore, or on a rebuilt server. Example: php artisan backup:restore storage/app/restore/bos-….zip --force
+Artisan::command('backup:restore {path : The .zip or .sql file on the server} {--password= : Archive password (defaults to BACKUP_PASSWORD)} {--force : Required: the current data is replaced}', function () {
+    if (! $this->option('force')) {
+        $this->error('This replaces every table with the backup. Run it again with --force.');
+
+        return 1;
+    }
+    $path = $this->argument('path');
+    $path = is_file($path) ? $path : base_path($path);
+    try {
+        $n = \App\Services\Ops\Backup::restore($path, $this->option('password'));
+    } catch (\Illuminate\Validation\ValidationException $e) {
+        $this->error(collect($e->errors())->flatten()->first());
+
+        return 1;
+    }
+    \Illuminate\Support\Facades\Cache::flush();
+    $this->info("Restored: $n statements. Run migrate --force if the code is newer than the backup.");
+
+    return 0;
+})->purpose('Restore a database backup (replaces the current data)');

@@ -92,6 +92,8 @@ jobs:
           git config user.email "ci@insightpromedia.com"
           # vendor/ and public/build/ are ignored on main; force-add them here only.
           git checkout -B deploy
+          # Shown on the system status page.
+          echo "$GITHUB_SHA" > .version
           git add -A
           git add -f vendor public/build composer.lock
           git commit -m "Deploy build ${GITHUB_SHA::7}" --quiet
