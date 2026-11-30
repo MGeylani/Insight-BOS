@@ -10,12 +10,19 @@ use App\Models\PayrollItem;
 use App\Models\PayrollLine;
 use App\Models\PayrollRun;
 use App\Models\User;
+use App\Services\ActivityLogger;
 use App\Services\Hr\Payroll;
+use App\Services\Hr\PayrollCost;
+use App\Services\Hr\Payslips;
+use App\Services\Hr\PayslipPdf;
+use App\Support\Xlsx;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * HR → الرواتب. payroll.view sees runs; payroll.prepare drafts and edits; payroll.approve approves (and returns
@@ -199,7 +206,7 @@ class PayrollController extends Controller
     public function settings(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'deduct_absence' => ['boolean'], 'deduct_unpaid_leave' => ['boolean'], 'deduct_lateness' => ['boolean'], 'advance_requests' => ['boolean'],
+            'deduct_absence' => ['boolean'], 'deduct_unpaid_leave' => ['boolean'], 'deduct_lateness' => ['boolean'], 'advance_requests' => ['boolean'], 'email_payslips' => ['boolean'],
             'cash_account_id' => ['nullable', Rule::exists('accounts', 'id')->whereNull('deleted_at')],
             'transfer_account_id' => ['nullable', Rule::exists('accounts', 'id')->whereNull('deleted_at')],
             'expense_category_id' => ['nullable', 'exists:expense_categories,id'],
@@ -207,6 +214,122 @@ class PayrollController extends Controller
         Payroll::saveSettings($data, $request->user());
 
         return back()->with('success', 'حُفظت إعدادات الرواتب.');
+    }
+
+    // ── Payslips ─────────────────────────────────────────────────────
+
+    /** Any line's payslip for payroll staff (marked «غير نهائي» until the run is paid). */
+    public function payslip(Request $request, PayrollLine $line): HttpResponse
+    {
+        abort_unless(Payslips::canSee($request->user(), $line), 403);
+
+        return self::pdfResponse($request, $line);
+    }
+
+    public static function pdfResponse(Request $request, PayrollLine $line): HttpResponse
+    {
+        $name = PayslipPdf::filename($line);
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+
+        return response(PayslipPdf::render($line), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => $disposition."; filename=\"payslip.pdf\"; filename*=UTF-8''".rawurlencode($name),
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    /** Email the payslips of a paid run: everyone, or one person (user_id). */
+    public function sendPayslips(Request $request, PayrollRun $run): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->hasPermission('payroll.prepare') || $user->hasPermission('payroll.pay'), 403);
+        $data = $request->validate(['user_id' => ['nullable', 'integer']]);
+        $n = Payslips::send($run, $data['user_id'] ?? null, $user);
+
+        return back()->with($n ? 'success' : 'error', $n ? ($n === 1 ? 'أُرسلت القسيمة بالبريد.' : "أُرسلت $n قسائم بالبريد.") : 'لم تُرسل أي قسيمة: لا بريد لدى الموظف أو حسابه موقوف.');
+    }
+
+    // ── Cost report ──────────────────────────────────────────────────
+
+    public function report(Request $request): Response
+    {
+        $p = self::reportParams($request);
+
+        return Inertia::render('hr/payroll/Report', [
+            'report' => PayrollCost::report($p['from'], $p['to'], $p['drafts']),
+            'statuses' => config('payroll.statuses'),
+        ]);
+    }
+
+    public function export(Request $request): BinaryFileResponse
+    {
+        $p = self::reportParams($request);
+        $r = PayrollCost::report($p['from'], $p['to'], $p['drafts']);
+        $x = new Xlsx;
+        $head = ['bold' => true, 'fill' => '00027C', 'color' => 'FFFFFF', 'border' => true, 'align' => 'center'];
+        $num = ['border' => true, 'num' => '#,##0.00'];
+        $sub = "من {$p['from']} إلى {$p['to']} · بالدولار · ".($p['drafts'] ? 'كل الكشوف بما فيها المسودات' : 'الكشوف المعتمدة والمصروفة');
+        $money = ['الرواتب والبدلات', 'المكافآت', 'العمولات', 'الخصومات', 'التكلفة', 'الصافي المصروف'];
+        $vals = fn (array $row) => [$row['salary'], $row['bonus'], $row['commission'], $row['deductions'], $row['cost'], $row['net']];
+        $title = function ($s, string $t) use ($sub) {
+            $s->row([['v' => "$t — Insight Media", 's' => ['bold' => true, 'size' => 14, 'color' => '00027C']]], [], 24);
+            $s->row([$sub], ['color' => '64748B']);
+        };
+
+        $s = $x->sheet('حسب القسم');
+        $title($s, 'تكلفة الرواتب حسب القسم');
+        $s->widths([28, 10, 16, 14, 14, 14, 16, 16, 10]);
+        $s->row(['القسم', 'الموظفون', ...$money, 'الساعات'], $head, 20)->freeze(3);
+        foreach ($r['departments'] as $d) {
+            $s->row([$d['name'], $d['people'], ...$vals($d), $d['hours']], $num);
+        }
+        $s->row(['المجموع', $r['totals']['people'], ...$vals($r['totals']), $r['totals']['hours']], $num + ['bold' => true, 'fill' => 'F1F5F9']);
+
+        $s = $x->sheet('حسب المشروع');
+        $title($s, 'تكلفة الرواتب حسب المشروع');
+        $s->widths([36, 26, 10, 12, 16, 10]);
+        $s->row(['المشروع', 'العميل', 'الموظفون', 'الساعات', 'التكلفة', '% من الكل'], $head, 20)->freeze(3);
+        foreach ($r['projects'] as $pr) {
+            $s->row([$pr['name'], $pr['client'] ?? '', $pr['people'], $pr['hours'], $pr['cost'], $r['totals']['cost'] ? round($pr['cost'] / $r['totals']['cost'] * 100, 1) : 0], $num);
+        }
+        $s->row(['المجموع', '', null, $r['totals']['hours'], $r['totals']['cost'], 100], $num + ['bold' => true, 'fill' => 'F1F5F9']);
+
+        $s = $x->sheet('حسب الموظف');
+        $title($s, 'تكلفة الرواتب حسب الموظف');
+        $s->widths([26, 22, ...array_fill(0, 6, 15), 10, 10]);
+        $s->row(['الموظف', 'القسم', ...$money, 'الساعات', 'المشاريع'], $head, 20)->freeze(3);
+        foreach ($r['people'] as $pe) {
+            $s->row([$pe['name'], $pe['department'] ?? '', ...$vals($pe), $pe['hours'], $pe['projects']], $num);
+        }
+
+        $s = $x->sheet('حسب الشهر');
+        $title($s, 'تكلفة الرواتب حسب الشهر');
+        $s->widths([12, 10, ...array_fill(0, 6, 15)]);
+        $s->row(['الشهر', 'الموظفون', ...$money], $head, 20)->freeze(3);
+        foreach ($r['months'] as $mo) {
+            $s->row([$mo['month'], $mo['people'], ...$vals($mo)], $num);
+        }
+
+        $path = tempnam(sys_get_temp_dir(), 'pay');
+        $x->save($path);
+        ActivityLogger::log('payroll.report_exported', null, "تصدير تقرير تكلفة الرواتب ({$p['from']} – {$p['to']})");
+
+        return response()->download($path, "payroll-cost-{$p['from']}-{$p['to']}.xlsx", [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /** @return array{from: string, to: string, drafts: bool} */
+    private static function reportParams(Request $request): array
+    {
+        $ym = fn ($v, string $default) => is_string($v) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $v) ? $v : $default;
+        $from = $ym($request->query('from'), today()->startOfYear()->format('Y-m'));
+        $to = $ym($request->query('to'), today()->format('Y-m'));
+        if ($to < $from) {
+            [$from, $to] = [$to, $from];
+        }
+
+        return ['from' => $from, 'to' => $to, 'drafts' => $request->boolean('drafts')];
     }
 
     /** @return array<string, mixed> */
@@ -222,6 +345,7 @@ class PayrollController extends Controller
                 'suggested' => $i->suggested !== null ? (float) $i->suggested : null,
             ])->values(),
             'earnings' => $l->earnings(), 'deductions' => $l->deductions(), 'net' => $l->net(),
+            'payslip_sent_at' => $l->payslip_sent_at?->toIso8601String(),
         ];
     }
 

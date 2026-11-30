@@ -7,14 +7,17 @@ use App\Models\Advance;
 use App\Models\AdvanceRequest;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
+use App\Models\PayrollLine;
 use App\Models\WorkLog;
 use App\Services\Hr\AdvanceRequests;
 use App\Services\Hr\Attendance;
 use App\Services\Hr\Leaves;
+use App\Services\Hr\Payslips;
 use App\Services\Hr\WorkLogs;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -133,6 +136,27 @@ class SelfServiceController extends Controller
             'enabled' => AdvanceRequests::enabled(),
             'repay_modes' => config('payroll.repay_modes'),
         ]);
+    }
+
+    /** «قسائمي»: the person's payslips from paid runs. */
+    public function payslips(Request $request): Response
+    {
+        return Inertia::render('self/Payslips', [
+            'payslips' => Payslips::forUser($request->user())->map(fn (PayrollLine $l) => [
+                'id' => $l->id, 'month' => $l->run->month(), 'paid_on' => $l->run->paid_on?->toDateString(),
+                'payment_method' => $l->payment_method, 'earnings' => $l->earnings(), 'deductions' => $l->deductions(), 'net' => $l->net(),
+                'items' => $l->items->where('amount', '>', 0)->map(fn ($i) => ['label' => $i->label, 'direction' => $i->direction, 'amount' => (float) $i->amount])->values(),
+            ]),
+            'methods' => config('payroll.payment_methods'),
+        ]);
+    }
+
+    public function payslipPdf(Request $request, PayrollLine $line): HttpResponse
+    {
+        // Only one's own, once paid (payroll staff use the run page).
+        abort_unless((int) $line->user_id === $request->user()->id && $line->run?->status === 'paid', 404);
+
+        return PayrollController::pdfResponse($request, $line);
     }
 
     public function storeAdvanceRequest(Request $request): RedirectResponse

@@ -43,7 +43,7 @@ class MailTextsTest extends TestCase
 
     public function test_every_message_has_valid_defaults_with_known_variables_only(): void
     {
-        $this->assertCount(13, MailTexts::catalog());
+        $this->assertCount(14, MailTexts::catalog());
         foreach (MailTexts::catalog() as $key => $m) {
             $this->assertArrayHasKey($m['group'], config('mail_texts.groups'), $key);
             $this->assertSame([], MailTexts::unknown($key, MailTexts::defaults($key)), $key);
@@ -86,7 +86,7 @@ class MailTextsTest extends TestCase
         $this->actingAs($this->userWith(['finance.view' => 'all']))->get('/settings/mail-texts')->assertForbidden();
 
         $this->actingAs($admin)->get('/settings/mail-texts')->assertOk()->assertInertia(fn (Assert $p) => $p
-            ->component('settings/MailTexts')->has('messages', 13)->where('messages.0.key', 'account.invite_team')->where('messages.0.changed', false));
+            ->component('settings/MailTexts')->has('messages', 14)->where('messages.0.key', 'account.invite_team')->where('messages.0.changed', false));
 
         // Saving: an unknown variable is kept and flagged.
         $this->put('/settings/mail-texts/account.reset', ['subject' => 'استعادة الدخول إلى {النظام}', 'title' => '', 'body' => "أهلاً {الاسم} {اللقب}\n\n{الزر}\n\nشكراً"])

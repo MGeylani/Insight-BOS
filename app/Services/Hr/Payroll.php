@@ -681,6 +681,8 @@ class Payroll
             $run->forceFill(['status' => 'paid', 'paid_by' => $by->id, 'paid_at' => now(), 'paid_on' => $date->toDateString()])->save();
             ActivityLogger::log('payroll.paid', $run, "صرف {$run->label()}: ".number_format(self::totals($run)['net'], 2).' USD');
         });
+        // Each person gets their payslip by email (when switched on); a mail problem never undoes the payment.
+        Payslips::sendOnPay($run->fresh());
     }
 
     /** Undo a payment entered by mistake: its expenses are cancelled and the advance deductions removed. */
