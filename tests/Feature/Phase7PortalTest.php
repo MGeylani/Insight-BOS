@@ -19,6 +19,7 @@ use App\Models\TaskStatus;
 use App\Models\User;
 use App\Services\Comms\Announcements;
 use App\Services\Comms\Chat;
+use App\Services\Portal\Deliverables;
 use App\Services\Storage\Attachments;
 use App\Services\Tasks\TaskLists;
 use App\Services\Tasks\Tasks;
@@ -104,31 +105,45 @@ class Phase7PortalTest extends TestCase
         $this->get("/tasks/{$task->id}")->assertInertia(fn (Assert $p) => $p->has('comments.0.files', 2));
 
         $this->moveTo($task, 'بانتظار العميل');
-        $sent = Deliverable::where('task_id', $task->id)->orderBy('id')->get();
-        $this->assertCount(2, $sent);
-        $this->assertSame(['sent', 'sent'], $sent->pluck('status')->all());
-        $this->assertSame(3, $sent[0]->revisions_allowed); // no contract: the default
-        $copy = Attachment::find($sent[0]->sent_attachment_id);
-        $this->assertSame($a->id, $copy->source_id);
-        $this->assertSame($a->external_id, $copy->external_id);
-        $this->assertStringContainsString('booth', $sent[0]->title);
+        // One deliverable for the task, carrying both files as its first version (a carousel is one delivery).
+        $d = Deliverable::where('task_id', $task->id)->sole();
+        $this->assertSame('sent', $d->status);
+        $this->assertSame(1, $d->sent_version);
+        $this->assertSame($task->title, $d->title);
+        $this->assertSame(3, $d->revisions_allowed); // no contract: the default
+        $v1 = Deliverables::filesOf($d, 1);
+        $this->assertSame([$a->id, $b->id], $v1->pluck('source_id')->all());
+        $this->assertSame($a->external_id, $v1[0]->external_id);
+        $this->assertSame($v1[0]->id, $d->sent_attachment_id);
         $this->assertFalse(Attachment::where('source_id', $old->id)->exists());
+        // Toggling the status again sends nothing new.
+        $this->moveTo($task, 'قيد التنفيذ');
+        $this->moveTo($task, 'بانتظار العميل');
+        $this->assertSame(1, Deliverables::latestVersion($d));
 
-        // The client asks for changes; the next file on the task is the next version of the same deliverable.
+        // The client sees both files, decides once for the version, and asks for changes.
         $contact = Contact::create(['client_id' => $this->client->id, 'name' => 'سارة', 'email' => 'sara@ulfed.test']);
-        $this->post("/crm/clients/{$this->client->id}/portal", ['contact_id' => $contact->id])->assertSessionHasNoErrors();
+        $this->actingAs($this->pm)->post("/crm/clients/{$this->client->id}/portal", ['contact_id' => $contact->id])->assertSessionHasNoErrors();
         $client = User::where('email', 'sara@ulfed.test')->firstOrFail();
-        $this->actingAs($client)->get('/portal/deliverables')->assertOk();
-        $this->post("/portal/deliverables/{$sent[0]->id}/decision", ['decision' => 'changes', 'note' => 'كبّروا الشعار'])->assertSessionHasNoErrors();
+        $this->actingAs($client)->get("/portal/deliverables/{$d->id}?file={$v1[1]->id}")->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->where('canDecide', true)->has('board.files', 2)->has('board.versions', 1)->where('board.versions.0.count', 2)->where('deliverable.files_count', 2));
+        $this->get('/portal/files')->assertOk();
+        $this->assertTrue(\App\Services\Portal\Portal::canOpen($this->client, $v1[1]));
+        $this->post("/portal/deliverables/{$d->id}/decision", ['decision' => 'changes', 'note' => 'كبّروا الشعار'])->assertSessionHasNoErrors();
 
+        // Next round: the new comment's files are version 2 of the same deliverable.
         $this->moveTo($task, 'قيد التنفيذ');
         $v2 = $this->upload($task, 'booth-v2.png');
         $this->actingAs($this->pm)->post("/tasks/{$task->id}/comments", ['attachment_ids' => [$v2->id], 'body' => null])->assertSessionHasNoErrors();
         $this->moveTo($task, 'بانتظار العميل');
-        $this->assertSame(2, Deliverable::where('task_id', $task->id)->count());
-        $first = $sent[0]->fresh();
+        $this->assertSame(1, Deliverable::where('task_id', $task->id)->count());
+        $first = $d->fresh();
         $this->assertSame('sent', $first->status);
-        $this->assertSame(2, Attachment::find($first->sent_attachment_id)->version);
+        $this->assertSame(2, $first->sent_version);
+        $this->assertSame(1, Deliverables::filesOf($first, 2)->count());
+        $this->assertSame($v1[0]->id, Attachment::find($first->sent_attachment_id)->previous_id);
+        // The earlier version stays readable; only the sent one can be decided on.
+        $this->actingAs($client)->get("/portal/deliverables/{$d->id}?file={$v1[0]->id}")->assertInertia(fn (Assert $p) => $p->where('canDecide', false)->has('board.versions', 2));
 
         // Approval drafts no invoice.
         $this->actingAs($client)->post("/portal/deliverables/{$first->id}/decision", ['decision' => 'approved'])->assertSessionHasNoErrors();
@@ -172,7 +187,7 @@ class Phase7PortalTest extends TestCase
         $base = "/projects/{$this->project->id}/deliverables/{$d->id}";
         $this->post("$base/send")->assertSessionHasNoErrors();
         $this->post("$base/reopen", ['note' => 'x'])->assertSessionHasErrors('status'); // not approved yet
-        \App\Services\Portal\Deliverables::decide($d->fresh(), 'approved', null, null, 'سارة', 'link');
+        Deliverables::decide($d->fresh(), 'approved', null, null, 'سارة', 'link');
 
         $editor = $this->userWith(['projects.view' => 'all', 'projects.edit' => 'all']);
         $this->actingAs($editor)->post("$base/reopen", ['note' => 'x'])->assertSessionHasErrors('status'); // not the manager
@@ -187,9 +202,39 @@ class Phase7PortalTest extends TestCase
         // New version, approved again, and the single agreed round is used up.
         $this->post("$base/files", ['file' => UploadedFile::fake()->image('logo2.png')])->assertSessionHasNoErrors();
         $this->post("$base/send")->assertSessionHasNoErrors();
-        \App\Services\Portal\Deliverables::decide($d->fresh(), 'approved', null, null, 'سارة', 'link');
+        Deliverables::decide($d->fresh(), 'approved', null, null, 'سارة', 'link');
         $this->post("$base/reopen")->assertSessionHasErrors('status');
         $this->get($base)->assertInertia(fn (Assert $p) => $p->where('can.reopen', false)->has('reviews', 3));
+    }
+
+    public function test_a_manual_deliverable_carries_several_files_per_version(): void
+    {
+        $base = "/projects/{$this->project->id}/deliverables";
+        $this->actingAs($this->pm)->post($base, ['title' => 'كاروسيل العيد', 'files' => [UploadedFile::fake()->image('1.png'), UploadedFile::fake()->image('2.png')]])->assertSessionHasNoErrors();
+        $d = Deliverable::sole();
+        $this->assertSame(2, Deliverables::filesOf($d, 1)->count());
+        // More files before sending join the same version; a wrong one can be taken out.
+        $this->post("$base/{$d->id}/files", ['files' => [UploadedFile::fake()->image('3.png'), UploadedFile::fake()->image('oops.png')]])->assertSessionHasNoErrors();
+        $this->assertSame(1, Deliverables::latestVersion($d));
+        $oops = Deliverables::filesOf($d, 1)->last();
+        $this->get("$base/{$d->id}")->assertInertia(fn (Assert $p) => $p->has('board.files', 4)->where('board.files.3.removable', true)->where('deliverable.files_count', 4));
+        $this->delete("$base/{$d->id}/files/{$oops->id}")->assertSessionHasNoErrors();
+        $this->assertSame(3, Deliverables::filesOf($d, 1)->count());
+
+        $this->post("$base/{$d->id}/send")->assertSessionHasNoErrors();
+        $this->assertSame(1, $d->fresh()->sent_version);
+        $this->post("$base/{$d->id}/send")->assertSessionHasErrors('status');
+        // Sent files are history: they cannot be removed, and the next upload starts version 2.
+        $this->delete("$base/{$d->id}/files/".Deliverables::filesOf($d, 1)->first()->id)->assertSessionHasErrors('file');
+        $this->post("$base/{$d->id}/files", ['file' => UploadedFile::fake()->image('1b.png')])->assertSessionHasNoErrors();
+        $this->post("$base/{$d->id}/files", ['file' => UploadedFile::fake()->image('2b.png')])->assertSessionHasNoErrors();
+        $d->refresh();
+        $this->assertSame(2, Deliverables::latestVersion($d));
+        $this->assertSame(2, Deliverables::filesOf($d, 2)->count());
+        $this->assertSame(Deliverables::filesOf($d, 1)->pluck('id')->take(2)->all(), Deliverables::filesOf($d, 2)->pluck('previous_id')->all());
+        $this->get("$base/{$d->id}")->assertInertia(fn (Assert $p) => $p->has('board.versions', 2)->where('board.versions.0.sent', true)->where('board.versions.1.count', 2));
+        $this->post("$base/{$d->id}/send")->assertSessionHasNoErrors();
+        $this->assertSame(2, $d->fresh()->sent_version);
     }
 
     public function test_video_streaming_answers_byte_ranges(): void

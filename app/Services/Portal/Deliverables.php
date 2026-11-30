@@ -72,50 +72,96 @@ class Deliverables
         ActivityLogger::log('projects.deliverable_cancelled', $del->project, "إلغاء التسليم: {$del->title}");
     }
 
-    /** Upload the first file or a new version (on top of the latest). */
-    public static function addFile(Deliverable $del, UploadedFile $file, User $by): Attachment
+    /** Add one file (see addFiles). */
+    public static function addFile(Deliverable $del, UploadedFile $file, User $by, bool $newVersion = false): Attachment
+    {
+        return self::addFiles($del, [$file], $by, $newVersion)[0];
+    }
+
+    /**
+     * Add files to the deliverable. A version is a set of files: files join the latest version while the client
+     * has not been sent it yet; once it was sent (or with $newVersion) they start the next version together.
+     *
+     * @param  list<UploadedFile|Attachment>  $files  uploads, or task attachments to share (no second upload)
+     * @return list<Attachment>
+     */
+    public static function addFiles(Deliverable $del, array $files, User $by, bool $newVersion = false): array
     {
         self::assertOpen($del);
-        $latest = self::latest($del);
-        $a = Attachments::store($del, $file, $by);
-        if ($latest) {
-            $a->forceFill(['previous_id' => $latest->id, 'version' => $latest->version + 1])->save();
+        $latest = self::latestVersion($del);
+        $starts = $latest === 0 || $newVersion || $latest <= (int) $del->sent_version;
+        $version = $starts ? $latest + 1 : $latest;
+        // Each file of a new version follows the file in the same place of the version before it.
+        $before = $version > 1 ? self::filesOf($del, $version - 1)->values() : collect();
+        $offset = $starts ? 0 : self::filesOf($del, $version)->count();
+        $added = [];
+        foreach (array_values($files) as $i => $file) {
+            $a = $file instanceof Attachment ? Attachments::alias($file, $del, $by) : Attachments::store($del, $file, $by);
+            $a->forceFill(['version' => $version, 'previous_id' => $before->get($offset + $i)?->id])->save();
+            $added[] = $a;
         }
-        ActivityLogger::log('projects.deliverable_version', $del->project, "«{$del->title}»: نسخة ن{$a->version} ({$a->name})");
+        if ($added) {
+            ActivityLogger::log('projects.deliverable_version', $del->project, "«{$del->title}»: ن{$version} — ".count($added).' ملف ('.implode('، ', array_map(fn ($a) => $a->name, array_slice($added, 0, 3))).(count($added) > 3 ? '…' : '').')');
+        }
 
-        return $a;
+        return $added;
     }
 
+    /** Take a file out of a version the client has not been sent (a wrong upload). */
+    public static function removeFile(Deliverable $del, Attachment $file): void
+    {
+        self::assertOpen($del);
+        abort_unless($file->attachable_type === 'deliverable' && (int) $file->attachable_id === $del->id, 404);
+        if ($file->version <= (int) $del->sent_version) {
+            throw ValidationException::withMessages(['file' => 'هذا الملف من نسخة أُرسلت للعميل؛ ارفع نسخة جديدة بدل حذفه.']);
+        }
+        Attachment::where('previous_id', $file->id)->update(['previous_id' => null]);
+        Attachments::delete($file);
+        ActivityLogger::log('projects.deliverable_version', $del->project, "«{$del->title}»: حذف الملف {$file->name} من ن{$file->version}");
+    }
+
+    /** The number of the newest version (0 = no file yet). */
+    public static function latestVersion(Deliverable $del): int
+    {
+        return (int) $del->files()->max('version');
+    }
+
+    /** The files of one version, in upload order. */
+    public static function filesOf(Deliverable $del, int $version): Collection
+    {
+        return $del->files()->where('version', $version)->orderBy('id')->get();
+    }
+
+    /** The first file of the newest version. */
     public static function latest(Deliverable $del): ?Attachment
     {
-        return $del->files()->orderByDesc('version')->orderByDesc('id')->first();
+        return $del->files()->orderByDesc('version')->orderBy('id')->first();
     }
 
-    /** Versions the viewer may see: all for the team, up to the version last sent for the client. */
+    /** Files the viewer may see: every version for the team, up to the version last sent for the client. */
     public static function versions(Deliverable $del, bool $client): Collection
     {
-        $sent = $client ? Attachment::find($del->sent_attachment_id) : null;
-
         return $del->files()->orderBy('version')->orderBy('id')->get()
-            ->when($client, fn ($c) => $c->filter(fn (Attachment $a) => $sent && $a->version <= $sent->version))->values();
+            ->when($client, fn ($c) => $c->filter(fn (Attachment $a) => $del->sent_version && $a->version <= $del->sent_version))->values();
     }
 
-    /** Put the latest version in front of the client. */
+    /** Put the latest version (all its files) in front of the client. */
     public static function send(Deliverable $del, User $by): Deliverable
     {
         self::assertOpen($del);
-        $latest = self::latest($del);
-        if (! $latest) {
-            throw ValidationException::withMessages(['file' => 'ارفع ملف التسليم قبل إرساله للعميل.']);
+        $version = self::latestVersion($del);
+        $files = $version ? self::filesOf($del, $version) : collect();
+        if ($files->isEmpty()) {
+            throw ValidationException::withMessages(['file' => 'ارفع ملفات التسليم قبل إرساله للعميل.']);
         }
-        if ($latest->status === 'failed' && ! $latest->temp_path) {
-            throw ValidationException::withMessages(['file' => 'تعذّر رفع آخر نسخة إلى خدمة التخزين. أعد المحاولة أولاً.']);
+        if ($files->contains(fn (Attachment $a) => $a->status === 'failed' && ! $a->temp_path)) {
+            throw ValidationException::withMessages(['file' => 'تعذّر رفع أحد ملفات النسخة إلى خدمة التخزين. أعد المحاولة أولاً.']);
         }
-        if ($del->status === 'sent' && (int) $del->sent_attachment_id === $latest->id) {
+        if ($del->status === 'sent' && (int) $del->sent_version === $version) {
             throw ValidationException::withMessages(['status' => 'هذه النسخة عند العميل بالفعل.']);
         }
-        $del->forceFill(['status' => 'sent', 'sent_attachment_id' => $latest->id, 'sent_at' => now(), 'sent_by' => $by->id])->save();
-        ActivityLogger::log('projects.deliverable_sent', $del->project, "إرسال «{$del->title}» للعميل (ن{$latest->version})");
+        $del->forceFill(['status' => 'sent', 'sent_version' => $version, 'sent_attachment_id' => $files->first()->id, 'sent_at' => now(), 'sent_by' => $by->id])->save();
+        ActivityLogger::log('projects.deliverable_sent', $del->project, "إرسال «{$del->title}» للعميل (ن{$version}، {$files->count()} ملف)");
 
         return $del;
     }
@@ -123,8 +169,8 @@ class Deliverables
     /**
      * The task reached «بانتظار العميل»: what the team last posted on it goes to the client.
      * Files = those of the task's last comment (uploaded with it or pasted in it); when that comment carries none,
-     * the task's latest attachment. Each file becomes a new version of the task's open deliverable (the next
-     * round after «تعديلات مطلوبة»), or a new deliverable, and is sent to the portal.
+     * the task's latest attachment. Together they are the next version of the task's deliverable (created on the
+     * first time), which is sent to the portal.
      *
      * @return list<Deliverable> what was sent (empty when there was nothing to send)
      */
@@ -156,30 +202,23 @@ class Deliverables
             return [];
         }
 
-        $open = Deliverable::where('task_id', $task->id)->whereIn('status', ['draft', 'changes', 'sent'])->orderBy('id')->get()->values();
-        $sent = [];
-        foreach ($files->values() as $i => $file) {
-            // Already in front of the client (the status was toggled twice): nothing to do.
-            if (Attachment::where('attachable_type', 'deliverable')->where('source_id', $file->id)
-                ->whereIn('attachable_id', Deliverable::where('task_id', $task->id)->select('id'))->exists()) {
-                continue;
+        // One deliverable for the task: its files together are one version (a carousel is one delivery, not five).
+        $del = Deliverable::where('task_id', $task->id)->whereIn('status', ['draft', 'changes', 'sent'])->orderBy('id')->first();
+        if ($del) {
+            // Exactly these files are already in front of the client (the status was toggled twice): nothing to do.
+            $current = self::filesOf($del, self::latestVersion($del))->pluck('source_id')->filter()->sort()->values()->all();
+            if ($del->status === 'sent' && $current === $files->pluck('id')->sort()->values()->all()) {
+                return [];
             }
-            $del = $open->get($i) ?? Deliverable::create([
-                'project_id' => $project->id, 'client_id' => $project->client_id, 'task_id' => $task->id, 'created_by' => $by->id,
-                'title' => $files->count() > 1 ? mb_substr($task->title.' — '.pathinfo($file->name, PATHINFO_FILENAME), 0, 250) : $task->title,
-                'due_date' => $task->due_at?->toDateString(), 'revisions_allowed' => self::contractRounds($project),
-            ]);
-            $latest = self::latest($del);
-            $copy = Attachments::alias($file, $del, $by);
-            if ($latest) {
-                $copy->forceFill(['previous_id' => $latest->id, 'version' => $latest->version + 1])->save();
-            }
-            ActivityLogger::log('projects.deliverable_version', $project, "«{$del->title}»: نسخة ن{$copy->version} من المهمة {$task->code()}");
-            self::send($del, $by);
-            $sent[] = $del;
         }
+        $del ??= Deliverable::create([
+            'project_id' => $project->id, 'client_id' => $project->client_id, 'task_id' => $task->id, 'created_by' => $by->id, 'title' => $task->title,
+            'due_date' => $task->due_at?->toDateString(), 'revisions_allowed' => self::contractRounds($project),
+        ]);
+        self::addFiles($del, $files->all(), $by, true);
+        self::send($del, $by);
 
-        return $sent;
+        return [$del];
     }
 
     /** Send the task's deliverables that wait to go out (draft, or a new version after changes). @return list<Deliverable> */
@@ -187,8 +226,8 @@ class Deliverables
     {
         $sent = [];
         foreach (Deliverable::where('task_id', $task->id)->whereIn('status', ['draft', 'changes'])->get() as $d) {
-            $latest = self::latest($d);
-            if ($latest && ($d->status === 'draft' || (int) $d->sent_attachment_id !== $latest->id)) {
+            $latest = self::latestVersion($d);
+            if ($latest && ($d->status === 'draft' || (int) $d->sent_version !== $latest)) {
                 self::send($d, $by);
                 if ($withLink) {
                     self::makeLink($d, $by);
@@ -388,8 +427,15 @@ class Deliverables
 
         return [
             'file' => [...$file->only('id', 'name', 'mime', 'version', 'status'), 'kind' => self::kind($file)],
-            'versions' => $versions->map(fn (Attachment $v) => [...$v->only('id', 'version', 'name'), 'open' => (int) ($counts[$v->id] ?? 0),
-                'created_at' => $v->created_at?->toIso8601String(), 'sent' => (int) $del->sent_attachment_id === $v->id])->values(),
+            // One entry per version (it opens on the version's first file); `files` are the files of the version on screen.
+            'versions' => $versions->groupBy('version')->map(fn (Collection $files, $v) => [
+                'id' => $files->first()->id, 'version' => (int) $v, 'name' => $files->first()->name, 'count' => $files->count(),
+                'open' => (int) $files->sum(fn (Attachment $a) => $counts[$a->id] ?? 0),
+                'created_at' => $files->first()->created_at?->toIso8601String(), 'sent' => (int) $del->sent_version === (int) $v])->values(),
+            'files' => $versions->where('version', $file->version)->values()->map(fn (Attachment $a) => [
+                ...$a->only('id', 'name', 'mime', 'status'), 'kind' => self::kind($a), 'open' => (int) ($counts[$a->id] ?? 0),
+                // A wrong upload can be taken out until the version goes to the client.
+                'removable' => ! $client && $open && $a->version > (int) $del->sent_version])->values(),
             'comments' => $comments->map(fn (ProofComment $c) => [...$row($c), 'replies' => $c->replies->map($row)->values()])->values(),
             'can' => [
                 'comment' => $open || $del->status === 'approved',
@@ -404,7 +450,8 @@ class Deliverables
         $file = $client ? Attachment::find($del->sent_attachment_id) : self::latest($del);
 
         return [
-            ...$del->only('id', 'title', 'status', 'revision_count', 'revisions_allowed', 'project_id'),
+            ...$del->only('id', 'title', 'status', 'revision_count', 'revisions_allowed', 'project_id', 'sent_version'),
+            'files_count' => $file ? $del->files()->where('version', $file->version)->count() : 0,
             'description' => $del->description,
             'due_date' => $del->due_date?->toDateString(),
             'sent_at' => $del->sent_at?->toIso8601String(),

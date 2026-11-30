@@ -25,8 +25,8 @@ class DeliverableController extends Controller
     {
         $this->authorizeRecord($project, 'projects.edit');
         $d = Deliverables::create($project, $this->validated($request), $request->user());
-        foreach ((array) $request->file('files', []) as $f) {
-            Deliverables::addFile($d, $f, $request->user());
+        if ($files = array_values((array) $request->file('files', []))) {
+            Deliverables::addFiles($d, $files, $request->user());
         }
 
         return redirect("/projects/{$project->id}/deliverables/{$d->id}")->with('success', 'أُضيف التسليم.');
@@ -51,10 +51,22 @@ class DeliverableController extends Controller
     public function upload(Request $request, Project $project, Deliverable $deliverable): RedirectResponse
     {
         $this->child($project, $deliverable, 'projects.edit');
-        $request->validate(['file' => ['required', 'file']]);
-        $a = Deliverables::addFile($deliverable, $request->file('file'), $request->user());
+        $request->validate(['file' => ['required_without:files', 'file'], 'files' => ['required_without:file', 'array', 'max:30'], 'files.*' => ['file'], 'new_version' => ['boolean']]);
+        $files = array_values(array_filter([...(array) $request->file('files', []), $request->file('file')]));
+        $added = Deliverables::addFiles($deliverable, $files, $request->user(), $request->boolean('new_version'));
+        $a = $added[0];
 
-        return redirect("/projects/{$project->id}/deliverables/{$deliverable->id}?file={$a->id}")->with('success', "رُفعت النسخة ن{$a->version}.");
+        return redirect("/projects/{$project->id}/deliverables/{$deliverable->id}?file={$a->id}")
+            ->with('success', count($added) > 1 ? 'رُفع '.count($added)." ملف في النسخة ن{$a->version}." : "رُفع الملف في النسخة ن{$a->version}.");
+    }
+
+    /** Take a wrongly uploaded file out of a version not sent yet. */
+    public function removeFile(Project $project, Deliverable $deliverable, Attachment $attachment): RedirectResponse
+    {
+        $this->child($project, $deliverable, 'projects.edit');
+        Deliverables::removeFile($deliverable, $attachment);
+
+        return redirect("/projects/{$project->id}/deliverables/{$deliverable->id}")->with('success', 'حُذف الملف من النسخة.');
     }
 
     public function send(Request $request, Project $project, Deliverable $deliverable): RedirectResponse
@@ -183,7 +195,7 @@ class DeliverableController extends Controller
             'task_id' => ['nullable', 'integer'],
             'contract_schedule_id' => ['nullable', 'integer'],
             'revisions_allowed' => ['nullable', 'integer', 'between:0,99'],
-            'files' => ['array', 'max:5'],
+            'files' => ['array', 'max:30'],
             'files.*' => ['file'],
         ]);
     }

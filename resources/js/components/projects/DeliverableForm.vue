@@ -21,7 +21,7 @@ const pick = (e) => (props.form.files = Array.from(e.target.files ?? []));
         <select id="d-schedule" v-model="form.contract_schedule_id" class="field-input"><option value="">—</option>
             <option v-for="s in scheduleOptions" :key="s.id" :value="s.id" :disabled="!s.pending && s.id !== form.contract_schedule_id">{{ s.label }}{{ s.pending ? '' : ' (مفوترة)' }}</option></select>
     </Field>
-    <Field v-if="withFiles" label="الملف (النسخة الأولى)" id="d-file" :error="form.errors.file || form.errors['files.0']">
-        <input id="d-file" type="file" class="block w-full text-sm" @change="pick" />
+    <Field v-if="withFiles" label="الملفات (النسخة الأولى)" id="d-file" :error="form.errors.file || form.errors.files || form.errors['files.0']" hint="يمكن اختيار عدة ملفات: كلها تسليم واحد يعتمده العميل مرة واحدة.">
+        <input id="d-file" type="file" multiple class="block w-full text-sm" @change="pick" />
     </Field>
 </template>

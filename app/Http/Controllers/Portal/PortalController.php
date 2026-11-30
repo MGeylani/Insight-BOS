@@ -202,7 +202,8 @@ class PortalController extends Controller
                 ]),
             ],
             'board' => Deliverables::board($d, $file, $as, $user),
-            'canDecide' => $d->status === 'sent' && (int) $d->sent_attachment_id === $file->id,
+            // The decision is on the whole version: any of its files can be on screen.
+            'canDecide' => $d->status === 'sent' && (int) $d->sent_version === (int) $file->version,
         ];
     }
 }

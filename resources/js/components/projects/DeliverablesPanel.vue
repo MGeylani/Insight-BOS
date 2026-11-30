@@ -31,7 +31,7 @@ const icon = { image: FileImage, video: FileVideo, pdf: FileText, other: FileIco
                     <div class="min-w-0 flex-1">
                         <p class="truncate text-sm font-medium text-slate-800">{{ d.title }}</p>
                         <p class="text-xs text-slate-500">
-                            <template v-if="d.file">ن{{ d.file.version }}</template><template v-else>بلا ملف بعد</template>
+                            <template v-if="d.file">ن{{ d.file.version }}<template v-if="d.files_count > 1"> · {{ d.files_count }} ملفات</template></template><template v-else>بلا ملف بعد</template>
                             <template v-if="d.due_date"> · موعد {{ formatDate(d.due_date) }}</template>
                             <template v-if="d.sent_at"> · أُرسل {{ formatDate(d.sent_at) }}</template>
                         </p>

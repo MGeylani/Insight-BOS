@@ -292,6 +292,7 @@ Route::middleware('auth')->group(function () {
             Route::put('{project}/deliverables/{deliverable}', [DeliverableController::class, 'update'])->name('projects.deliverables.update');
             Route::delete('{project}/deliverables/{deliverable}', [DeliverableController::class, 'destroy'])->name('projects.deliverables.destroy');
             Route::post('{project}/deliverables/{deliverable}/files', [DeliverableController::class, 'upload'])->middleware('throttle:60,1')->name('projects.deliverables.upload');
+            Route::delete('{project}/deliverables/{deliverable}/files/{attachment}', [DeliverableController::class, 'removeFile'])->name('projects.deliverables.files.destroy');
             Route::post('{project}/deliverables/{deliverable}/send', [DeliverableController::class, 'send'])->name('projects.deliverables.send');
             Route::post('{project}/deliverables/{deliverable}/reopen', [DeliverableController::class, 'reopen'])->name('projects.deliverables.reopen');
             Route::post('{project}/deliverables/{deliverable}/link', [DeliverableController::class, 'link'])->name('projects.deliverables.link');
