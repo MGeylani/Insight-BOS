@@ -17,9 +17,9 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, SoftDeletes;
 
-    protected $fillable = ['name', 'email', 'password', 'phone', 'is_active', 'role_template_id', 'hourly_cost', 'capacity_hours', 'work_days'];
+    protected $fillable = ['name', 'email', 'password', 'phone', 'is_active', 'role_template_id', 'capacity_hours', 'work_days'];
 
-    protected $hidden = ['password', 'remember_token', 'hourly_cost'];
+    protected $hidden = ['password', 'remember_token'];
 
     /** @var array<string, string>|null */
     private ?array $permissionCache = null;
@@ -36,7 +36,7 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'is_super_admin' => 'boolean',
             'is_guest' => 'boolean',
-            'hourly_cost' => 'decimal:2',
+            'sidebar_collapsed' => 'boolean',
             'capacity_hours' => 'float',
             'work_days' => 'array',
         ];
@@ -99,6 +99,29 @@ class User extends Authenticatable
         }
 
         return $minScope === null || Permissions::scopeCovers($scope, $minScope);
+    }
+
+    public function employee(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Employee::class);
+    }
+
+    /** Internal cost of one hour of this person's time (USD), kept on the HR record. */
+    public function hourlyCost(): ?string
+    {
+        return Employee::withTrashed()->where('user_id', $this->id)->value('hourly_cost');
+    }
+
+    /** May see internal costs and profitability (hourly cost, labor cost, margins). System admin only by default. */
+    public function seesCosts(): bool
+    {
+        return $this->hasPermission('finance.view_costs');
+    }
+
+    /** Outside contractor: works on assigned tasks, no attendance, leave or lateness. */
+    public function isContractor(): bool
+    {
+        return Employee::where('user_id', $this->id)->value('employment_type') === 'freelancer';
     }
 
     /** Working days (0 = Sunday … 6 = Saturday). @return list<int> */

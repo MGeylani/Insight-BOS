@@ -44,7 +44,7 @@ class BudgetController extends Controller
             ->orderBy('period_start', 'desc')->get();
 
         return Inertia::render('finance/budgets/Index', [
-            'budgets' => $budgets->map(fn (Budget $b) => self::row($b) + ['report' => collect(Budgets::report($b))->except('lines')->all()]),
+            'budgets' => $budgets->map(fn (Budget $b) => self::row($b) + ['report' => collect(Budgets::report($b, request()->user()->seesCosts()))->except('lines')->all()]),
             'costCenters' => CostCenter::withTrashed()->orderBy('name')->get()->map(fn ($c) => [...$c->only('id', 'name', 'code', 'is_active'), 'archived' => $c->trashed()]),
             'filters' => ['scope' => $request->input('scope', ''), 'current' => $request->boolean('current', true)],
             'can' => [
@@ -120,7 +120,7 @@ class BudgetController extends Controller
 
         return Inertia::render('finance/budgets/Show', [
             'budget' => self::row($budget) + ['notes' => $budget->notes],
-            'report' => Budgets::report($budget),
+            'report' => Budgets::report($budget, request()->user()->seesCosts()),
             'expenses' => $expenses->map(fn (Expense $e) => ExpenseController::row($e)),
             'can' => ['edit' => Budgets::canManage($u, $budget->project)],
         ]);

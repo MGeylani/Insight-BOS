@@ -87,6 +87,8 @@ export function patchTask(id, data, opts = {}) {
         // Closing a task that waits on open tasks asks first, then sends it again with force.
         onError: (errors) => {
             if (errors.blocked && !data.force && confirm(`${errors.blocked}\n\nإغلاقها رغم ذلك؟`)) patchTask(id, { ...data, force: true }, opts);
+            // Moving a due date others wait on: ask, yes by default (Cancel changes this task only).
+            else if (errors.shift && data.shift_dependents === undefined) patchTask(id, { ...data, shift_dependents: confirm(`${errors.shift}\n\nتحريك المهام التابعة بنفس المدة؟\n(موافق = نعم · إلغاء = تغيير موعد هذه المهمة فقط)`) }, opts);
             else opts.onError?.(errors);
         },
     });

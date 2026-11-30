@@ -10,7 +10,7 @@ import TimeEntryForm from '@/components/tasks/TimeEntryForm.vue';
 import { minutesLabel, parseLocal, keep } from '@/lib/tasks';
 import { usd } from '@/lib/crm';
 
-const props = defineProps({ timesheet: Object, canApprove: Boolean, who: Object, week: Object, entries: Array, totals: Object, seeCost: Boolean, people: Array, myTasks: Array });
+const props = defineProps({ timesheet: Object, canApprove: Boolean, who: Object, week: Object, entries: Array, totals: Object, seeCost: Boolean, people: Array, myTasks: Array, approvers: { type: Array, default: () => [] } });
 const adding = ref(false);
 const isMe = computed(() => props.who.id === usePage().props.auth?.user?.id);
 const dayFmt = new Intl.DateTimeFormat('ar', { weekday: 'long', day: 'numeric', month: 'short' });
@@ -57,7 +57,9 @@ const restart = (e) => router.post('/timer/start', { task_id: e.task?.id ?? null
             <span class="font-semibold text-slate-700">جدول الأسبوع:</span>
             <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold" :class="{ draft: 'bg-slate-100 text-slate-600', submitted: 'bg-amber-100 text-amber-800', approved: 'bg-emerald-100 text-emerald-800', rejected: 'bg-red-100 text-red-700' }[timesheet.status]">{{ timesheet.status_label }}</span>
             <span v-if="timesheet.decided_by" class="text-xs text-slate-500">{{ timesheet.decided_by }}<template v-if="timesheet.note"> · «{{ timesheet.note }}»</template></span>
+            <span v-if="timesheet.status === 'submitted' && approvers.length" class="text-xs text-amber-800">بانتظار اعتماد {{ approvers.slice(0, 3).join('، ') }}<template v-if="approvers.length > 3"> وآخرين</template>.</span>
             <span v-if="timesheet.locked" class="text-xs text-slate-500">القيود مقفلة.</span>
+            <span v-if="!approvers.length && timesheet.status !== 'approved' && !$page.props.auth.user.is_super_admin" class="text-xs font-medium text-red-600">لا يوجد من يملك صلاحية اعتماد جدولك؛ راجع مدير النظام.</span>
             <div class="ms-auto flex gap-2">
                 <Btn v-if="!timesheet.locked && isMe" size="sm" @click="submitWeek">إرسال للاعتماد</Btn>
                 <template v-if="canApprove && timesheet.status === 'submitted'"><Btn size="sm" variant="secondary" @click="decide('reject')">رفض</Btn><Btn size="sm" @click="decide('approve')">اعتماد</Btn></template>

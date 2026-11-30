@@ -22,11 +22,13 @@ class TaskList extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['client_id', 'project_id', 'project_milestone_id', 'status_scheme_id', 'name', 'description', 'sort', 'created_by'];
+    protected $fillable = ['client_id', 'project_id', 'project_milestone_id', 'status_scheme_id', 'name', 'description', 'sort', 'created_by', 'auto_shift'];
+
+    protected $attributes = ['auto_shift' => true];
 
     protected function casts(): array
     {
-        return ['sort' => 'integer'];
+        return ['sort' => 'integer', 'auto_shift' => 'boolean'];
     }
 
     /**

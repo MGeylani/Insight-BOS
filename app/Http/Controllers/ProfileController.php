@@ -29,6 +29,15 @@ class ProfileController extends Controller
         return back()->with('success', 'تم حفظ بياناتك.');
     }
 
+    /** The folded/open sidebar is remembered on the account. */
+    public function sidebar(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $data = $request->validate(['collapsed' => ['required', 'boolean']]);
+        $request->user()->forceFill(['sidebar_collapsed' => $data['collapsed']])->saveQuietly();
+
+        return response()->json(['collapsed' => (bool) $data['collapsed']]);
+    }
+
     public function password(Request $request): RedirectResponse
     {
         $data = $request->validate([

@@ -133,7 +133,7 @@ class Widgets
     private static function cardMyDay(User $u): array
     {
         $open = Attendance::open($u);
-        $weekStart = today()->startOfWeek(Carbon::SATURDAY);
+        $weekStart = Schedule::weekStart();
         $entries = TimeEntry::where('user_id', $u->id)->whereNotNull('ended_at')->where('started_at', '>=', $weekStart)->get();
         $balances = collect(Leaves::balances($u, today()))->filter(fn ($b) => $b['allowance'] !== null)->take(3)
             ->map(fn ($b) => ['name' => $b['name'], 'remaining' => $b['remaining'], 'unit' => $b['unit'], 'period' => $b['period']])->values();
@@ -256,7 +256,7 @@ class Widgets
 
     private static function cardUtilization(User $u): array
     {
-        $from = today()->startOfWeek(Carbon::SATURDAY);
+        $from = Schedule::weekStart();
         $people = User::where('is_active', true)->where('is_guest', false)->where('capacity_hours', '>', 0)->orderBy('name')->get();
         $entries = TimeEntry::whereNotNull('ended_at')->where('started_at', '>=', $from)->whereIn('user_id', $people->pluck('id'))->get()->groupBy('user_id');
         $rows = $people->map(function (User $p) use ($from, $entries) {

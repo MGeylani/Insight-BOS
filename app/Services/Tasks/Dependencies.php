@@ -58,6 +58,13 @@ class Dependencies
             ->whereNull('completed_at')->get();
     }
 
+    /** Open tasks with dates that wait directly on this one. */
+    public static function movableDependents(Task $task): int
+    {
+        return Task::whereIn('id', TaskDependency::where('depends_on_id', $task->id)->where('type', 'waiting')->select('task_id'))
+            ->whereNull('completed_at')->where(fn ($q) => $q->whereNotNull('start_at')->orWhereNotNull('due_at'))->count();
+    }
+
     /**
      * When a blocker's due date moves, move the dates of everything downstream by the same amount
      * (keeps the gaps the team planned). Each task moves once.

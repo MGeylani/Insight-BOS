@@ -20,12 +20,16 @@ const { user, can } = useAuth();
 const mobileOpen = ref(false);
 const menuOpen = ref(false);
 
-// Desktop: the sidebar folds to an icon rail; the browser remembers the choice. Mobile keeps the drawer.
-const readPref = () => { try { return localStorage.getItem('bos.sidebar') === 'collapsed'; } catch { return false; } };
-const collapsed = ref(readPref());
+// Desktop: the sidebar folds to an icon rail; the choice is kept in the person's account (same on every browser). Mobile keeps the drawer.
+const collapsed = ref(Boolean(page.props.auth?.user?.sidebar_collapsed));
 const toggleCollapsed = () => {
     collapsed.value = !collapsed.value;
-    try { localStorage.setItem('bos.sidebar', collapsed.value ? 'collapsed' : 'open'); } catch { /* private mode */ }
+    const token = document.querySelector('meta[name="csrf-token"]')?.content ?? decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
+    fetch('/profile/sidebar', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ collapsed: collapsed.value }),
+    }).catch(() => { /* the choice still holds for this visit */ });
 };
 // Rail tooltip: fixed-position so the scrolling nav does not clip it.
 const tip = ref(null);
@@ -36,13 +40,39 @@ const showTip = (e, text) => {
 };
 const hideTip = () => (tip.value = null);
 
+const permitted = (i) => !i.perm || (Array.isArray(i.perm) ? i.perm.some(can) : can(i.perm));
+// Portal accounts: the portal only. Other guests: the task pages shared with them. Staff: by permission.
+const allowed = (i) => {
+    if (user.value?.is_portal) return Boolean(i.portal);
+    if (user.value?.is_guest) return Boolean(i.guest);
+    return !i.portal && permitted(i) && !(i.unless && can(i.unless)) && !(i.staff && user.value?.is_contractor);
+};
 const sections = computed(() =>
     navigation
-        .map((s) => ({ ...s, items: s.items.filter((i) => (user.value?.is_guest ? i.guest && (!i.portal || user.value?.is_portal) : !i.portal && (!i.perm || (Array.isArray(i.perm) ? i.perm.some(can) : can(i.perm))) && !(i.unless && can(i.unless)))) }))
+        .map((s) => ({ ...s, items: s.items.filter(allowed) }))
         .filter((s) => s.items.length),
 );
 
-const isActive = (href) => href && (page.url === href || page.url.startsWith(href + '/') || page.url.startsWith(href + '?'));
+const path = computed(() => page.url.split('?')[0]);
+const under = (href) => path.value === href || path.value.startsWith(href + '/');
+const isActive = (match) => (Array.isArray(match) ? match.some(under) : Boolean(match) && under(match));
+
+// Inner pages of the open section: tabs above the page (tasks) or a menu beside it (settings).
+const subnav = computed(() => {
+    if (user.value?.is_guest) return null;
+    for (const s of sections.value) {
+        for (const item of s.items) {
+            if (!item.children || !isActive(item.match ?? item.href)) continue;
+            const kids = item.children.filter(permitted);
+            const others = kids.filter((k) => !k.exact);
+            const current = others.find((k) => under(k.href)) ?? kids.find((k) => k.exact && path.value === k.href);
+            // Tabs show on the section's own pages only (not on a task's page, say).
+            if (!current || kids.length < 2) return null;
+            return { side: Boolean(item.side), label: item.label, items: kids.map((k) => ({ ...k, active: k === current })) };
+        }
+    }
+    return null;
+});
 
 const flash = computed(() => page.props.flash ?? {});
 const toast = ref(null);
@@ -148,8 +178,27 @@ const logout = () => router.post('/logout');
                 <Link v-for="(a, i) in pendingAck" :key="a.id" :href="`/announcements/${a.id}`" class="font-semibold underline">{{ a.title }}<span v-if="i < pendingAck.length - 1">، </span></Link>
             </div>
 
+            <nav v-if="subnav && !subnav.side" class="flex gap-1 overflow-x-auto border-b border-slate-200/70 bg-white px-4 sm:px-8" :aria-label="subnav.label">
+                <Link v-for="t in subnav.items" :key="t.href" :href="t.href"
+                    class="flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm transition"
+                    :class="t.active ? 'border-brand font-semibold text-navy' : 'border-transparent text-slate-500 hover:text-navy'">
+                    <component :is="t.icon" class="size-4" /> {{ t.label }}
+                </Link>
+            </nav>
+
             <main class="mx-auto px-4 py-8 sm:px-8" :class="wide ? 'max-w-none' : 'max-w-7xl'">
-                <slot />
+                <div v-if="subnav?.side" class="gap-8 lg:flex">
+                    <nav class="card mb-6 flex shrink-0 gap-1 overflow-x-auto p-2 lg:sticky lg:top-24 lg:mb-0 lg:block lg:w-60 lg:space-y-0.5 lg:self-start" :aria-label="subnav.label">
+                        <p class="hidden px-3 pb-2 pt-1 text-xs font-semibold text-slate-400 lg:block">{{ subnav.label }}</p>
+                        <Link v-for="t in subnav.items" :key="t.href" :href="t.href"
+                            class="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition"
+                            :class="t.active ? 'bg-navy font-semibold text-white' : 'text-slate-600 hover:bg-slate-100'">
+                            <component :is="t.icon" class="size-4 shrink-0" /> {{ t.label }}
+                        </Link>
+                    </nav>
+                    <div class="min-w-0 flex-1"><slot /></div>
+                </div>
+                <slot v-else />
             </main>
         </div>
 

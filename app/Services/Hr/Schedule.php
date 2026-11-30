@@ -67,6 +67,37 @@ class Schedule
         return in_array(Carbon::parse($date)->dayOfWeek, self::workDays($user, $date), true) && self::holiday($date) === null;
     }
 
+    /** First day of the working week (0 = Sunday … 6 = Saturday). A setting; the agency's week starts on Sunday. */
+    public static function weekStartDay(): int
+    {
+        return max(0, min(6, (int) Setting::get('hr.week_start', 0)));
+    }
+
+    public static function weekStart(CarbonInterface|string|null $date = null): Carbon
+    {
+        return Carbon::parse($date ?? today())->startOfWeek(self::weekStartDay())->startOfDay();
+    }
+
+    public static function weekEnd(CarbonInterface|string|null $date = null): Carbon
+    {
+        return self::weekStart($date)->addDays(6)->endOfDay();
+    }
+
+    /** The last company working day of the week that holds $date. */
+    public static function lastWorkDayOfWeek(CarbonInterface|string|null $date = null): Carbon
+    {
+        $start = self::weekStart($date);
+        $days = self::workDays(null, $start);
+        for ($i = 6; $i >= 0; $i--) {
+            $d = $start->copy()->addDays($i);
+            if (in_array($d->dayOfWeek, $days, true)) {
+                return $d;
+            }
+        }
+
+        return $start->copy()->addDays(6);
+    }
+
     /** Policy switches (all off by default). @return array<string, mixed> */
     public static function policy(): array
     {
@@ -77,6 +108,7 @@ class Schedule
             'deduct_lateness' => (bool) Setting::get('hr.deduct_lateness', false),
             // Check-in/out must share the device location (never restricted to the office).
             'require_location' => (bool) Setting::get('hr.require_location', false),
+            'week_start' => self::weekStartDay(),
             'office_ips' => array_values(array_filter((array) Setting::get('hr.office_ips', []))),
         ];
     }

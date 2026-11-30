@@ -36,6 +36,7 @@ class TaskIntakeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
         $this->seed([CurrencySeeder::class, NumberSequenceSeeder::class, TaskSeeder::class]);
         $this->u = $this->userWith(['tasks.view' => 'all', 'tasks.create' => 'all', 'tasks.edit' => 'all', 'tasks.assign' => 'all']);
         $this->actingAs($this->u);

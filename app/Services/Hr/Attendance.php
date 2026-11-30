@@ -108,6 +108,7 @@ class Attendance
         $s = self::open($user) ?? throw ValidationException::withMessages(['attendance' => 'لم تسجّل حضوراً بعد.']);
         self::assertPlace($ip);
         $s->update(['check_out_at' => now(), 'out_ip' => $ip] + self::locate($user, $geo, 'out'));
+        \App\Services\Tasks\TimeTracking::stopForCheckout($user);
 
         return $s;
     }

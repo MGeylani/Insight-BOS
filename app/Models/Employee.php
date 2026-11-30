@@ -17,12 +17,12 @@ class Employee extends Model
 {
     use SoftDeletes;
 
-    public const SALARY_FIELDS = ['pay_type', 'base_salary', 'allowances', 'pay_currency'];
+    public const SALARY_FIELDS = ['pay_type', 'base_salary', 'allowances', 'pay_currency', 'hourly_cost'];
 
     protected $fillable = [
         'user_id', 'employee_no', 'job_title', 'department_id', 'manager_id', 'employment_type', 'status', 'hire_date', 'end_date', 'end_reason',
         'work_location', 'personal_email', 'address', 'emergency_name', 'emergency_phone', 'skills', 'notes',
-        'pay_type', 'base_salary', 'allowances', 'pay_currency', 'created_by',
+        'pay_type', 'base_salary', 'allowances', 'pay_currency', 'hourly_cost', 'created_by',
     ];
 
     protected function casts(): array
@@ -33,6 +33,7 @@ class Employee extends Model
             'skills' => 'array',
             'base_salary' => 'decimal:2',
             'allowances' => 'decimal:2',
+            'hourly_cost' => 'decimal:2',
         ];
     }
 

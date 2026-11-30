@@ -35,29 +35,75 @@ class TimeTracking
             return TimeEntry::create([
                 'user_id' => $user->id, 'task_id' => $task?->id, 'project_id' => $task?->project_id, 'client_id' => $task?->client_id,
                 'started_at' => now(), 'billable' => self::billableDefault($task), 'note' => $note, 'source' => 'timer',
-                'cost_rate' => $user->hourly_cost,
+                'cost_rate' => $user->hourlyCost(),
             ]);
         });
     }
 
-    /** Stop a running timer. Less than a minute is discarded. */
-    public static function stop(TimeEntry $e): ?TimeEntry
+    /** Stop a running timer (at $at, else now). Less than a minute is discarded. */
+    public static function stop(TimeEntry $e, ?Carbon $at = null): ?TimeEntry
     {
         if ($e->ended_at) {
             return $e;
         }
-        $minutes = (int) floor($e->started_at->diffInSeconds(now(), true) / 60);
+        $at = $at && $at->gt($e->started_at) && $at->lte(now()) ? $at : now();
+        $minutes = (int) floor($e->started_at->diffInSeconds($at, true) / 60);
         if ($minutes < 1) {
             $e->delete();
 
             return null;
         }
-        $e->forceFill(['ended_at' => now(), 'minutes' => $minutes, 'cost_rate' => $e->user?->hourly_cost ?? $e->cost_rate])->save();
+        $e->forceFill(['ended_at' => $at, 'minutes' => $minutes, 'cost_rate' => $e->user?->hourlyCost() ?? $e->cost_rate])->save();
         if ($e->task) {
             ActivityLogger::log('tasks.time', $e->task, 'تسجيل وقت: '.self::label($minutes));
         }
 
         return $e;
+    }
+
+    /** The timer never outlives the working day: it stops when the person checks out, with a notice. */
+    public static function stopForCheckout(User $user): void
+    {
+        if ($r = self::running($user)) {
+            $task = $r->task;
+            if (self::stop($r)) {
+                $user->notify(new \App\Notifications\TaskNotification(['kind' => 'timer.auto_stopped',
+                    'title' => 'أُوقف المؤقت تلقائياً مع تسجيل الانصراف'.($task ? ': '.$task->title : ''), 'url' => '/my-work/time']));
+            }
+        }
+    }
+
+    /**
+     * Scheduler: at the end of the official working day, stop the timers of people who are not checked in
+     * (someone still checked in is working late; their timer stops at check-out). The entry ends at the end of the day.
+     */
+    public static function stopAfterHours(?Carbon $now = null): int
+    {
+        $now ??= now();
+        $n = 0;
+        foreach (TimeEntry::with(['user', 'task'])->running()->get() as $e) {
+            $user = $e->user;
+            if (! $user) {
+                continue;
+            }
+            $day = $e->started_at->copy()->startOfDay();
+            $end = Carbon::parse($day->toDateString().' '.\App\Services\Hr\Schedule::forDate($day)->end_time);
+            // Started after hours on purpose: give it until midnight, then close it at midnight.
+            if ($e->started_at->gte($end)) {
+                $end = $day->copy()->endOfDay();
+            }
+            if ($now->lt($end) || \App\Services\Hr\Attendance::open($user)) {
+                continue;
+            }
+            $task = $e->task;
+            if (self::stop($e, $end)) {
+                $user->notify(new \App\Notifications\TaskNotification(['kind' => 'timer.auto_stopped',
+                    'title' => 'أُوقف المؤقت تلقائياً عند نهاية الدوام ('.$end->format('H:i').')'.($task ? ': '.$task->title : ''), 'url' => '/my-work/time']));
+                $n++;
+            }
+        }
+
+        return $n;
     }
 
     /**
@@ -73,7 +119,7 @@ class TimeTracking
             'user_id' => $user->id, 'task_id' => $task?->id, 'project_id' => $task?->project_id, 'client_id' => $task?->client_id,
             'started_at' => $start, 'ended_at' => $end, 'minutes' => $minutes,
             'billable' => array_key_exists('billable', $data) && $data['billable'] !== null ? (bool) $data['billable'] : self::billableDefault($task),
-            'note' => $data['note'] ?? null, 'source' => 'manual', 'cost_rate' => $user->hourly_cost,
+            'note' => $data['note'] ?? null, 'source' => 'manual', 'cost_rate' => $user->hourlyCost(),
         ]);
         if ($task) {
             ActivityLogger::log('tasks.time', $task, 'تسجيل وقت يدوي: '.self::label($minutes));

@@ -97,11 +97,15 @@ class HrSettingsController extends Controller
             'late_compensation' => ['boolean'],
             'deduct_lateness' => ['boolean'],
             'require_location' => ['boolean'],
+            'week_start' => ['nullable', 'integer', 'between:0,6'],
             'office_ips' => ['array', 'max:20'],
             'office_ips.*' => ['ip'],
         ]);
         foreach (['late_compensation', 'deduct_lateness', 'require_location'] as $k) {
             Setting::put("hr.$k", (bool) ($d[$k] ?? false));
+        }
+        if (isset($d['week_start'])) {
+            Setting::put('hr.week_start', (int) $d['week_start']);
         }
         Setting::put('hr.office_ips', array_values(array_unique($d['office_ips'] ?? [])));
         ActivityLogger::log('hr.policy_updated', null, 'تعديل سياسات الحضور', $d);

@@ -107,3 +107,17 @@ Artisan::command('assets:reminders', function () {
 })->purpose('Remind the assets team of renewals, maintenance and warranties');
 
 \Illuminate\Support\Facades\Schedule::command('assets:reminders')->dailyAt('08:05')->withoutOverlapping();
+
+// Timers never run past the working day: stopped at the official end time for people not checked in.
+Artisan::command('tasks:timers-stop', function () {
+    $this->info('Stopped '.\App\Services\Tasks\TimeTracking::stopAfterHours().' timer(s).');
+})->purpose('Stop timers left running after working hours');
+
+\Illuminate\Support\Facades\Schedule::command('tasks:timers-stop')->everyFifteenMinutes()->withoutOverlapping();
+
+// Last working day of the week, 16:00: remind people to send their week's hours for approval.
+Artisan::command('tasks:timesheet-reminder', function () {
+    $this->info('Reminded '.\App\Services\Tasks\Timesheets::remindToSubmit().' person(s).');
+})->purpose('Remind people to submit the week timesheet');
+
+\Illuminate\Support\Facades\Schedule::command('tasks:timesheet-reminder')->dailyAt('16:00')->withoutOverlapping();

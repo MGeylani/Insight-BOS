@@ -15,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 class RestrictGuests
 {
     private const ALLOWED = [
-        'logout', 'profile.edit', 'profile.update', 'profile.password',
+        'logout', 'profile.edit', 'profile.update', 'profile.password', 'profile.sidebar',
         'attachments.store', 'attachments.open', 'attachments.inline', 'attachments.retry', 'attachments.destroy',
         'notifications.index', 'notifications.read', 'notifications.unread', 'notifications.destroy', 'inbox',
         'my-work', 'my-work.calendar', 'reminders.store', 'reminders.update', 'reminders.destroy',
