@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** «البريد الصادر»: SMTP (Plesk), a test message, client reminder switches. The sent/failed log is in «حالة النظام». */
+/** «البريد الصادر»: SMTP (Plesk), a test message, the switches over automatic email. The sent/failed log is in «حالة النظام». */
 class MailController extends Controller
 {
     public function edit(Request $request): Response
@@ -27,6 +27,10 @@ class MailController extends Controller
                 'deliverables_every_days' => (int) config('notify.client_reminders.deliverables_every_days'),
                 'invoice_days' => array_values((array) config('notify.client_reminders.invoice_days')),
             ],
+            'automation' => MailSettings::automation(),
+            'groups' => \App\Services\Mail\NotificationPrefs::groups(),
+            'optedOut' => \App\Models\Client::where('mail_opt_out', true)->orderBy('name')->get(['id', 'name', 'mail_opt_out_at', 'mail_opt_out_source'])
+                ->map(fn ($c) => [...$c->only('id', 'name', 'mail_opt_out_source'), 'at' => $c->mail_opt_out_at?->toIso8601String()]),
             'env' => ['mailer' => config('mail.default'), 'live' => MailSettings::live()],
             'outbox' => ['pending' => OutboxMail::where('status', 'pending')->count(), 'failed' => OutboxMail::where('status', 'failed')->count()],
             'me' => $request->user()->email,
@@ -71,13 +75,23 @@ class MailController extends Controller
             : 'لم تخرج الرسالة: البريد غير مفعّل (MAIL_MAILER='.config('mail.default').'). فعّل SMTP أعلاه.');
     }
 
-    public function reminders(Request $request): RedirectResponse
+    /** «الرسائل التلقائية»: master switch, who gets each notification group and the digest, client reminders. */
+    public function automation(Request $request): RedirectResponse
     {
-        $data = $request->validate(['deliverables' => ['boolean'], 'invoices' => ['boolean']]);
+        $aud = Rule::in(['all', 'managers', 'off']);
+        $data = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'groups' => ['array'],
+            'groups.*' => ['string', $aud],
+            'digest' => ['required', 'string', $aud],
+            'deliverables' => ['required', 'boolean'],
+            'invoices' => ['required', 'boolean'],
+        ]);
+        MailSettings::saveAutomation($data);
         Setting::put('mail.client_reminders', ['deliverables' => $request->boolean('deliverables'), 'invoices' => $request->boolean('invoices')]);
-        ActivityLogger::log('settings.mail_reminders', null, 'تعديل تذكيرات العملاء بالبريد', $data);
+        ActivityLogger::log('settings.mail_automation', null, 'تعديل الرسائل التلقائية', $data);
 
-        return back()->with('success', 'حُفظت تذكيرات العملاء.');
+        return back()->with('success', 'حُفظت إعدادات الرسائل التلقائية.');
     }
 
     /** From «حالة النظام»: send a failed mail again now. */

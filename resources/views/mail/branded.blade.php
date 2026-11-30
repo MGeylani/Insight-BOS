@@ -70,6 +70,9 @@
         @if (! empty($m['footer']))
             <br>{{ $m['footer'] }}
         @endif
+        @if (! empty($m['unsubscribe']))
+            <br>لا تريدون هذه الرسائل التلقائية؟ <a href="{{ $m['unsubscribe'] }}" style="color:#64748B;">أوقفوها من هنا</a>.
+        @endif
     </td></tr>
 </table>
 </td></tr>

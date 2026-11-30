@@ -10,6 +10,7 @@ import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Badge from '@/components/Badge.vue';
 import Modal from '@/components/Modal.vue';
+import SendByEmail from '@/components/SendByEmail.vue';
 import Field from '@/components/Field.vue';
 import CrmTabs from '@/components/crm/CrmTabs.vue';
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue';
@@ -21,8 +22,7 @@ import { money, contractStatusTone, scheduleStatusTone } from '@/lib/crm';
 const props = defineProps({
     contract: Object, copies: Array, log: Array, statuses: Object, types: Object,
     scheduleStatuses: Object, billingTimings: Object, oppStages: Object, project: Object, files: Object,
-    invoices: { type: Array, default: () => [] }, invoiceStatuses: { type: Object, default: () => ({}) },
-});
+    invoices: { type: Array, default: () => [] }, invoiceStatuses: { type: Object, default: () => ({}) }, mail: Object });
 const { can } = useAuth();
 const page = usePage();
 const c = computed(() => props.contract);
@@ -71,6 +71,7 @@ const btnLink = 'inline-flex items-center gap-2 rounded-xl border border-slate-3
                 <template v-else-if="c.status !== 'draft'">
                     <a :href="`${pdfUrl}?download=1`" class="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-navy-700"><FileDown class="size-4" /> تنزيل PDF</a>
                     <a :href="pdfUrl" target="_blank" :class="btnLink"><Eye class="size-4" /> عرض</a>
+                    <SendByEmail v-if="mail" :mail="mail" :url="`/crm/contracts/${c.id}/email`" />
                 </template>
                 <template v-if="c.status === 'sent' && c.can_edit">
                     <Btn variant="secondary" class="!text-emerald-700" @click="signing = true"><PenLine class="size-4" /> تسجيل التوقيع</Btn>

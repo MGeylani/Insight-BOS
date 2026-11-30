@@ -86,6 +86,12 @@ Route::get('review/{token}/files/{attachment}', [ReviewLinkController::class, 'f
 Route::post('review/{token}/files/{attachment}/comments', [ReviewLinkController::class, 'comment'])->middleware('throttle:30,1')->name('review.comment');
 Route::post('review/{token}/decision', [ReviewLinkController::class, 'decide'])->middleware('throttle:10,1')->name('review.decide');
 
+// «أوقفوها من هنا» in automatic client emails: signed link, no login (MailUnsubscribeController).
+Route::middleware(['signed', 'throttle:20,1'])->group(function () {
+    Route::get('mail/unsubscribe/{client}', [\App\Http\Controllers\MailUnsubscribeController::class, 'show'])->name('mail.unsubscribe');
+    Route::post('mail/unsubscribe/{client}', [\App\Http\Controllers\MailUnsubscribeController::class, 'store'])->name('mail.unsubscribe.store');
+});
+
 Route::middleware('guest')->group(function () {
     Route::get('login', [LoginController::class, 'create'])->name('login');
     Route::post('login', [LoginController::class, 'store'])->middleware('throttle:20,1');
@@ -225,6 +231,8 @@ Route::middleware('auth')->group(function () {
             Route::put('quotes/{quote}', [QuoteController::class, 'update'])->name('quotes.update');
             Route::post('quotes/{quote}/issue', [QuoteController::class, 'issue'])->name('quotes.issue');
             Route::post('quotes/{quote}/email', [QuoteController::class, 'email'])->middleware('throttle:20,1')->name('quotes.email');
+            Route::post('contracts/{contract}/email', [ContractController::class, 'email'])->middleware('throttle:20,1')->name('contracts.email');
+            Route::put('clients/{client}/mail', [ClientController::class, 'mail'])->name('clients.mail');
             Route::post('quotes/{quote}/accept', [QuoteController::class, 'accept'])->name('quotes.accept');
             Route::post('quotes/{quote}/reject', [QuoteController::class, 'reject'])->name('quotes.reject');
             Route::post('quotes/{quote}/cancel', [QuoteController::class, 'cancel'])->name('quotes.cancel');
@@ -372,6 +380,8 @@ Route::middleware('auth')->group(function () {
             Route::get('receivables', [ReceivablesController::class, 'index'])->name('receivables');
             Route::get('statements/{client}', [ReceivablesController::class, 'statement'])->name('statements.show');
             Route::get('statements/{client}/xlsx', [ReceivablesController::class, 'statementXlsx'])->name('statements.xlsx');
+            Route::get('statements/{client}/pdf', [ReceivablesController::class, 'statementPdf'])->name('statements.pdf');
+            Route::post('statements/{client}/email', [ReceivablesController::class, 'statementEmail'])->middleware('throttle:20,1')->name('statements.email');
             // Accounts check scope "all" in the controller.
             Route::get('accounts', [AccountController::class, 'index'])->name('accounts.index');
             Route::get('accounts/{account}', [AccountController::class, 'show'])->name('accounts.show');
@@ -680,7 +690,7 @@ Route::middleware('auth')->group(function () {
             Route::get('mail', [\App\Http\Controllers\Settings\MailController::class, 'edit'])->name('mail');
             Route::put('mail', [\App\Http\Controllers\Settings\MailController::class, 'update'])->name('mail.update');
             Route::post('mail/test', [\App\Http\Controllers\Settings\MailController::class, 'test'])->middleware('throttle:6,1')->name('mail.test');
-            Route::put('mail/reminders', [\App\Http\Controllers\Settings\MailController::class, 'reminders'])->name('mail.reminders');
+            Route::put('mail/automation', [\App\Http\Controllers\Settings\MailController::class, 'automation'])->name('mail.automation');
             // Import from Excel / CSV at launch.
             Route::get('import', [\App\Http\Controllers\Settings\ImportController::class, 'index'])->name('import');
             Route::get('import/template/{type}', [\App\Http\Controllers\Settings\ImportController::class, 'template'])->name('import.template');

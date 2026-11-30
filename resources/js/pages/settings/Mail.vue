@@ -8,7 +8,7 @@ import Btn from '@/components/Btn.vue';
 import Field from '@/components/Field.vue';
 import Toggle from '@/components/Toggle.vue';
 
-const props = defineProps({ smtp: Object, reminders: Object, reminderRules: Object, env: Object, outbox: Object, me: String });
+const props = defineProps({ smtp: Object, reminders: Object, reminderRules: Object, automation: Object, groups: Object, optedOut: Array, env: Object, outbox: Object, me: String });
 const form = useForm({
     enabled: props.smtp.enabled, host: props.smtp.host, port: props.smtp.port, encryption: props.smtp.encryption,
     username: props.smtp.username, password: '', from_address: props.smtp.from_address, from_name: props.smtp.from_name,
@@ -16,7 +16,11 @@ const form = useForm({
 const save = () => form.put('/settings/mail', { preserveScroll: true, onSuccess: () => (form.password = '') });
 // Plesk: SSL on 465, or STARTTLS on 587.
 const setEnc = (e) => { form.encryption = e; form.port = e === 'ssl' ? 465 : 587; };
-const rForm = useForm({ ...props.reminders });
+const aForm = useForm({ ...props.reminders, enabled: props.automation.enabled, digest: props.automation.digest, groups: { ...props.automation.groups } });
+const audiences = { all: 'الجميع', managers: 'المدراء فقط', off: 'متوقف' };
+const setAll = (v) => Object.keys(aForm.groups).forEach((k) => { if (!props.groups[k].locked) aForm.groups[k] = v; });
+const saveAuto = () => aForm.put('/settings/mail/automation', { preserveScroll: true });
+const fmt = (iso) => (iso ? iso.slice(0, 10) : '');
 const testTo = ref(props.me);
 const testing = ref(false);
 const test = () => router.post('/settings/mail/test', { to: testTo.value }, { preserveScroll: true, onStart: () => (testing.value = true), onFinish: () => (testing.value = false) });
@@ -70,17 +74,65 @@ const test = () => router.post('/settings/mail/test', { to: testTo.value }, { pr
             <p class="w-full text-xs text-slate-500">تُرسل مباشرة (لا عبر الصندوق الصادر) بالإعداد المحفوظ، فيظهر خطأ الاتصال هنا إن وُجد. احفظ الإعداد قبل التجربة.</p>
         </div>
 
-        <h2 class="mb-3 mt-8 text-lg font-semibold text-navy">تذكير العملاء بالبريد</h2>
-        <form class="card space-y-4 p-6" @submit.prevent="rForm.put('/settings/mail/reminders', { preserveScroll: true })">
-            <div>
-                <Toggle v-model="rForm.deliverables" label="التسليمات بانتظار اعتماد العميل" />
-                <p class="ms-12 text-xs text-slate-500">لحسابات بوابة العميل: أول تذكير بعد <span class="num">{{ reminderRules.deliverables_after_days }}</span> يوم من الإرسال، ثم كل <span class="num">{{ reminderRules.deliverables_every_days }}</span> أيام ما دام هناك تسليم بانتظاره. رسالة واحدة بكل ما ينتظر.</p>
+        <h2 class="mb-1 mt-8 text-lg font-semibold text-navy">الرسائل التلقائية</h2>
+        <p class="mb-3 text-sm text-slate-500">ما يرسله النظام وحده. لا يتأثر بها ما يرسله الفريق يدوياً (فاتورة، عرض، عقد، كشف حساب) ولا روابط كلمات المرور.</p>
+        <form class="card divide-y divide-slate-100" @submit.prevent="saveAuto">
+            <div class="p-6">
+                <Toggle v-model="aForm.enabled" label="تشغيل البريد التلقائي" />
+                <p class="ms-12 text-xs text-slate-500">عند الإيقاف لا تُرسل إشعارات ولا ملخصات ولا تذكيرات عملاء بالبريد؛ كل شيء يبقى داخل النظام.</p>
             </div>
-            <div>
-                <Toggle v-model="rForm.invoices" label="الفواتير المتأخرة" />
-                <p class="ms-12 text-xs text-slate-500">إلى جهة اتصال الفاتورة (أو بريد العميل) مع الفاتورة PDF، بعد <span class="num">{{ reminderRules.invoice_days.join('، ') }}</span> يوماً من الاستحقاق. الردّ يصل لمسؤول الفاتورة.</p>
+
+            <div class="p-6" :class="{ 'pointer-events-none opacity-50': !aForm.enabled }">
+                <div class="mb-3 flex flex-wrap items-end gap-2">
+                    <div class="me-auto">
+                        <h3 class="font-semibold text-slate-800">إشعارات الفريق بالبريد</h3>
+                        <p class="text-xs text-slate-500">من يمكنه أن يستقبل كل مجموعة بالبريد. «المدراء» = المدير العام ومن له موظفون (مدير مباشر، رئيس قسم، قائد فريق). كل شخص يختار بعدها من «حسابي» ضمن ما تسمح به.</p>
+                    </div>
+                    <div class="flex gap-1 text-xs">
+                        <span class="self-center text-slate-500">للكل:</span>
+                        <button v-for="(l, v) in audiences" :key="v" type="button" class="rounded-lg border border-slate-200 px-2 py-1 hover:bg-slate-50" @click="setAll(v)">{{ l }}</button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="tbl">
+                        <thead><tr><th>المجموعة</th><th v-for="(l, v) in audiences" :key="v" class="text-center">{{ l }}</th></tr></thead>
+                        <tbody>
+                            <tr v-for="(g, key) in groups" :key="key">
+                                <td><p class="font-medium text-slate-800">{{ g.label }}</p><p class="text-xs text-slate-500">{{ g.hint }}</p></td>
+                                <td v-if="g.locked" colspan="3" class="text-center text-xs text-slate-500">داخل النظام فقط</td>
+                                <template v-else>
+                                    <td v-for="(l, v) in audiences" :key="v" class="text-center"><input v-model="aForm.groups[key]" type="radio" :name="`a-${key}`" :value="v" class="size-4 accent-brand" /></td>
+                                </template>
+                            </tr>
+                            <tr class="bg-slate-50/60">
+                                <td><p class="font-medium text-slate-800">الملخص اليومي (<span class="num">08:45</span>)</p><p class="text-xs text-slate-500">رسالة صباحية بغير المقروء. متوقف افتراضياً لكل شخص؛ من يُسمح له يفعّله من «حسابي».</p></td>
+                                <td v-for="(l, v) in audiences" :key="v" class="text-center"><input v-model="aForm.digest" type="radio" name="a-digest" :value="v" class="size-4 accent-brand" /></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <Btn type="submit" :loading="rForm.processing">حفظ</Btn>
+
+            <div class="space-y-4 p-6" :class="{ 'pointer-events-none opacity-50': !aForm.enabled }">
+                <h3 class="font-semibold text-slate-800">تذكير العملاء</h3>
+                <div>
+                    <Toggle v-model="aForm.deliverables" label="التسليمات بانتظار اعتماد العميل" />
+                    <p class="ms-12 text-xs text-slate-500">لحسابات بوابة العميل: أول تذكير بعد <span class="num">{{ reminderRules.deliverables_after_days }}</span> يوم من الإرسال، ثم كل <span class="num">{{ reminderRules.deliverables_every_days }}</span> أيام ما دام هناك تسليم بانتظاره. رسالة واحدة بكل ما ينتظر.</p>
+                </div>
+                <div>
+                    <Toggle v-model="aForm.invoices" label="الفواتير المتأخرة" />
+                    <p class="ms-12 text-xs text-slate-500">إلى جهة اتصال الفاتورة (أو بريد العميل) مع الفاتورة PDF، بعد <span class="num">{{ reminderRules.invoice_days.join('، ') }}</span> يوماً من الاستحقاق. الردّ يصل لمسؤول الفاتورة.</p>
+                </div>
+                <div class="rounded-xl bg-slate-50 p-3 text-sm">
+                    <p class="font-medium text-slate-700">عملاء أوقفوا البريد التلقائي <span class="num text-slate-400">({{ optedOut.length }})</span></p>
+                    <p class="text-xs text-slate-500">من صفحة العميل («لا يستخدم البريد»)، أو العميل نفسه من رابط الإيقاف في التذكير.</p>
+                    <ul v-if="optedOut.length" class="mt-2 flex flex-wrap gap-1.5">
+                        <li v-for="c in optedOut" :key="c.id"><Link :href="`/crm/clients/${c.id}`" class="inline-block rounded-full bg-white px-2.5 py-0.5 text-xs ring-1 ring-slate-200 hover:text-brand">{{ c.name }}
+                            <span class="text-slate-400">· {{ c.mail_opt_out_source === 'link' ? 'العميل' : 'الفريق' }} <span class="num">{{ fmt(c.at) }}</span></span></Link></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="p-6"><Btn type="submit" :loading="aForm.processing">حفظ</Btn></div>
         </form>
     </AppLayout>
 </template>

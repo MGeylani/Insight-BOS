@@ -2,7 +2,9 @@
 
 namespace App\Services\Mail;
 
+use App\Models\Employee;
 use App\Models\Setting;
+use App\Models\User;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Mail;
 
@@ -92,6 +94,60 @@ class MailSettings
         $s = self::smtp();
 
         return ['address' => $s['from_address'], 'name' => $s['from_name']];
+    }
+
+    /**
+     * «الرسائل التلقائية»: the admin's switches over automatic email (account links and documents sent by hand are not affected).
+     * enabled = all automatic email; groups = who may get each notification group by email (all | managers | off);
+     * digest = who may choose the daily digest. Chat is in-app only, always.
+     *
+     * @return array{enabled: bool, groups: array<string, string>, digest: string}
+     */
+    public static function automation(): array
+    {
+        $s = (array) Setting::get('mail.automation', []);
+        $ok = fn ($v, $d) => in_array($v, ['all', 'managers', 'off'], true) ? $v : $d;
+        $groups = [];
+        foreach ((array) config('notify.groups') as $key => $g) {
+            $groups[$key] = ! empty($g['locked']) ? 'off' : $ok($s['groups'][$key] ?? null, config('notify.automation.audience', 'all'));
+        }
+
+        return [
+            'enabled' => (bool) ($s['enabled'] ?? config('notify.automation.enabled', true)),
+            'groups' => $groups,
+            'digest' => $ok($s['digest'] ?? null, config('notify.automation.digest', 'managers')),
+        ];
+    }
+
+    /** @param array{enabled?: bool, groups?: array<string, string>, digest?: string} $data */
+    public static function saveAutomation(array $data): void
+    {
+        $groups = [];
+        foreach ((array) config('notify.groups') as $key => $g) {
+            if (empty($g['locked']) && in_array($data['groups'][$key] ?? null, ['all', 'managers', 'off'], true)) {
+                $groups[$key] = $data['groups'][$key];
+            }
+        }
+        Setting::put('mail.automation', [
+            'enabled' => (bool) ($data['enabled'] ?? true),
+            'groups' => $groups,
+            'digest' => in_array($data['digest'] ?? null, ['all', 'managers', 'off'], true) ? $data['digest'] : 'managers',
+        ]);
+    }
+
+    /** May this audience setting reach this person? */
+    public static function reaches(string $audience, User $user): bool
+    {
+        return $audience === 'all' || ($audience === 'managers' && self::isManager($user));
+    }
+
+    /**
+     * «المدراء»: the general manager (system admin) and anyone who manages people — a direct manager,
+     * a department head, a team leader (App\Models\Employee::managedUserIds).
+     */
+    public static function isManager(User $user): bool
+    {
+        return $user->is_super_admin || Employee::managedUserIds($user)->isNotEmpty();
     }
 
     /** Client reminder switches. @return array{deliverables: bool, invoices: bool} */

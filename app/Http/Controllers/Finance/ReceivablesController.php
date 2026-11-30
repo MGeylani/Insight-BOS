@@ -33,7 +33,37 @@ class ReceivablesController extends Controller
             'statement' => Receivables::statement($client, $from, $to),
             'range' => ['from' => $from, 'to' => $to],
             'can' => ['receive' => $request->user()->hasPermission('finance.create')],
+            'mail' => $request->user()->hasPermission('finance.edit') ? \App\Services\Mail\ClientMail::statementDraft($client, $request->user(), $from, $to) : null,
         ]);
+    }
+
+    public function statementPdf(Request $request, Client $client): \Illuminate\Http\Response
+    {
+        $this->requireClient($request, $client);
+        [$from, $to] = $this->range($request);
+
+        return response(\App\Services\Finance\StatementPdf::render($client, $from, $to), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => ($request->boolean('download') ? 'attachment' : 'inline').'; filename="statement-'.$client->id."-$to.pdf\"; filename*=UTF-8''".rawurlencode(\App\Services\Finance\StatementPdf::filename($client, $to)),
+        ]);
+    }
+
+    /** Email the statement for the period shown (PDF attached) through the outbox. */
+    public function statementEmail(Request $request, Client $client): \Illuminate\Http\RedirectResponse
+    {
+        $this->requireClient($request, $client);
+        abort_unless($request->user()->hasPermission('finance.edit'), 403);
+        [$from, $to] = $this->range($request);
+        $data = $request->validate([
+            'to' => ['required', 'email', 'max:190'],
+            'cc' => ['array', 'max:5'],
+            'cc.*' => ['email', 'max:190'],
+            'subject' => ['required', 'string', 'max:200'],
+            'message' => ['required', 'string', 'max:5000'],
+        ]);
+        $mail = \App\Services\Mail\ClientMail::sendStatement($client, $request->user(), $from, $to, $data);
+
+        return back()->with('success', "أُضيف كشف الحساب إلى صندوق الصادر ويُرسل إلى {$mail->to_email} خلال دقيقة.");
     }
 
     public function statementXlsx(Request $request, Client $client): BinaryFileResponse
@@ -76,6 +106,9 @@ class ReceivablesController extends Controller
     /** @return array{0: string, 1: string} */
     private function range(Request $request): array
     {
-        return [($request->date('from') ?? now()->startOfYear())->toDateString(), ($request->date('to') ?? today())->toDateString()];
+        // From the query string only: the email form posts its own «to» (the recipient).
+        $date = fn (string $k) => rescue(fn () => ($v = $request->query($k)) ? \Carbon\Carbon::parse((string) $v) : null, null, false);
+
+        return [($date('from') ?? now()->startOfYear())->toDateString(), ($date('to') ?? today())->toDateString()];
     }
 }

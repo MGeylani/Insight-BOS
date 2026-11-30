@@ -10,7 +10,8 @@ const info = useForm({ name: props.user.name, phone: props.user.phone ?? '' });
 const pwd = useForm({ current_password: '', password: '', password_confirmation: '' });
 const savePwd = () => pwd.put('/profile/password', { preserveScroll: true, onSuccess: () => pwd.reset() });
 const prefs = useForm({ prefs: { ...(props.notify?.prefs ?? {}) } });
-const setAll = (c) => Object.keys(prefs.prefs).forEach((k) => (prefs.prefs[k] = c));
+const can = (key, c) => (props.notify?.allowed?.[key] ?? ['app']).includes(c);
+const setAll = (c) => Object.keys(prefs.prefs).forEach((k) => (prefs.prefs[k] = can(k, c) ? c : prefs.prefs[k]));
 const short = { app: 'داخل النظام', mail: 'بريد فوري', digest: 'ملخص يومي' };
 </script>
 
@@ -39,6 +40,8 @@ const short = { app: 'داخل النظام', mail: 'بريد فوري', digest:
                     <h2 class="font-semibold text-slate-800">تفضيلات الإشعار</h2>
                     <p class="text-sm text-slate-500">كل إشعار يظهر داخل النظام دائماً. اختر ما يصلك بالبريد أيضاً: فوراً، أو في ملخص يومي الساعة <span class="num">{{ notify.digest_at }}</span> (بغير المقروء فقط).</p>
                     <p v-if="!notify.live" class="mt-1 text-sm text-amber-600">البريد الصادر غير مفعّل بعد؛ تُحفظ اختياراتك وتعمل حين يُفعَّل.</p>
+                    <p v-if="!notify.enabled" class="mt-1 text-sm text-amber-600">أوقفت الإدارة البريد التلقائي؛ الإشعارات كلها داخل النظام حالياً.</p>
+                    <p v-else class="mt-1 text-xs text-slate-400">الخيارات المعطّلة أوقفتها الإدارة لهذه المجموعة{{ notify.manager ? '' : '، والملخص اليومي متاح للمدراء' }}.</p>
                 </div>
                 <div class="flex gap-1 text-xs">
                     <span class="self-center text-slate-500">للكل:</span>
@@ -52,7 +55,7 @@ const short = { app: 'داخل النظام', mail: 'بريد فوري', digest:
                         <tr v-for="(g, key) in notify.groups" :key="key">
                             <td><p class="font-medium text-slate-800">{{ g.label }}</p><p class="text-xs text-slate-500">{{ g.hint }}</p></td>
                             <td v-for="(l, c) in notify.channels" :key="c" class="text-center">
-                                <input v-model="prefs.prefs[key]" type="radio" :name="`n-${key}`" :value="c" :title="l" class="size-4 accent-brand" />
+                                <input v-model="prefs.prefs[key]" type="radio" :name="`n-${key}`" :value="c" :title="can(key, c) ? l : 'غير متاح'" :disabled="!can(key, c)" class="size-4 accent-brand disabled:opacity-25" />
                             </td>
                         </tr>
                     </tbody>

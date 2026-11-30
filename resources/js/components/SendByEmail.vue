@@ -1,5 +1,5 @@
 <script setup>
-// «إرسال بالبريد» for an issued invoice or quote: recipient (from the client's contacts), CC, subject, message.
+// «إرسال بالبريد» for an issued invoice, quote, contract, or a client statement: recipient (from the client's contacts), CC, subject, message.
 // The PDF is attached on the server; the mail goes through the outbox. Earlier sends are listed under the form.
 import { ref } from 'vue';
 import { useForm } from '@inertiajs/vue3';
@@ -28,6 +28,7 @@ const tone = { sent: ['green', 'أُرسلت'], pending: ['amber', 'بالانت
     <Btn variant="secondary" @click="open = true"><Mail class="size-4" /> {{ label }}</Btn>
     <Modal v-model="open" :title="label" wide>
         <div class="space-y-4">
+            <p v-if="mail.opted_out" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">هذا العميل لا يستخدم البريد (أُوقف البريد التلقائي له). الإرسال اليدوي ممكن، لكن تأكد أنه سيقرأ الرسالة.</p>
             <Field label="إلى" id="m-to" :error="form.errors.to" required>
                 <input id="m-to" v-model="form.to" type="email" list="m-recipients" dir="ltr" class="field-input text-start" />
                 <datalist id="m-recipients"><option v-for="r in mail.recipients" :key="r.email" :value="r.email">{{ r.name }}</option></datalist>
@@ -44,7 +45,7 @@ const tone = { sent: ['green', 'أُرسلت'], pending: ['amber', 'بالانت
                 </div>
             </Field>
             <Field label="الموضوع" id="m-subject" :error="form.errors.subject" required><input id="m-subject" v-model="form.subject" class="field-input" /></Field>
-            <Field label="الرسالة" id="m-msg" :error="form.errors.message" required hint="تُرسل بقالب Insight Media مع توقيعك، والمستند PDF مرفق.">
+            <Field label="الرسالة" id="m-msg" :error="form.errors.message" required hint="تُرسل بقالب الشركة مع توقيعك، والمستند PDF مرفق.">
                 <textarea id="m-msg" v-model="form.message" rows="6" class="field-input" />
             </Field>
             <p class="text-xs text-slate-500">من <span dir="ltr">{{ mail.from }}</span>؛ الرد يصل إلى <span dir="ltr">{{ mail.reply_to }}</span>.</p>

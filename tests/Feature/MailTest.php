@@ -68,6 +68,7 @@ class MailTest extends TestCase
         $this->assertCount(1, $sent);
         $this->assertSame('reem@example.com', $sent[0]->getTo()[0]->getAddress());
         $this->assertSame('no-reply@insightpromedia.com', $sent[0]->getFrom()[0]->getAddress());
+        $this->assertSame('Insight Media BOS', $sent[0]->getFrom()[0]->getName());
         $this->assertStringNotContainsString('cid:logo"', (string) $sent[0]->getHtmlBody(), 'logo embedded');
         $this->assertStringContainsString('سطر أول', (string) $sent[0]->getTextBody());
     }
@@ -142,30 +143,44 @@ class MailTest extends TestCase
         $this->actingAs($this->userWith(['users.view' => 'all']))->get('/settings/mail')->assertForbidden();
     }
 
-    public function test_preferences_decide_mail_now_digest_or_in_app_only(): void
+    /** A staff member and their manager (a direct manager counts as «المدراء»). @return array{0: User, 1: User} */
+    private function staffAndManager(): array
     {
-        $u = User::factory()->create(['email' => 'sami@example.com']);
+        $mgr = User::factory()->create(['email' => 'lina@example.com', 'name' => 'لينا']);
+        $staff = User::factory()->create(['email' => 'sami@example.com', 'name' => 'سامي']);
+        \App\Models\Employee::for($staff)->update(['manager_id' => $mgr->id]);
+
+        return [$staff, $mgr];
+    }
+
+    public function test_preferences_decide_mail_now_or_in_app_only_and_chat_stays_in_app(): void
+    {
+        [$u] = $this->staffAndManager();
         $this->assertSame('mentions', NotificationPrefs::groupOf('task.assigned'));
         $this->assertSame('tasks', NotificationPrefs::groupOf('task.comment'));
         $this->assertSame('approvals', NotificationPrefs::groupOf('hr.leave_requested'));
         $this->assertSame('mine', NotificationPrefs::groupOf('hr.review'));
+        $this->assertSame('chat', NotificationPrefs::groupOf('chat.dm'));
         $this->assertSame('other', NotificationPrefs::groupOf('something.new'));
 
-        // Defaults: assignment → email now; a task comment → digest only; chat → in-app only.
+        // Defaults: assignment → email now; a task comment → in-app; private messages → in-app, always.
         $u->notify(new TaskNotification(['kind' => 'task.assigned', 'title' => 'أُسندت إليك مهمة', 'url' => '/tasks/1']));
         $u->notify(new TaskNotification(['kind' => 'task.comment', 'title' => 'تعليق جديد', 'url' => '/tasks/1']));
-        $u->notify(new TaskNotification(['kind' => 'chat.reply', 'title' => 'رد في نقاش', 'url' => '/chat']));
+        $u->notify(new TaskNotification(['kind' => 'chat.dm', 'title' => 'رسالة خاصة', 'url' => '/chat']));
         $this->assertSame(['notify.task.assigned'], OutboxMail::pluck('kind')->all());
         $this->assertStringContainsString(url('/tasks/1'), OutboxMail::first()->html);
 
-        // The person changes them from the profile page.
-        $this->actingAs($u)->get('/profile')->assertInertia(fn (Assert $p) => $p->where('notify.prefs.mentions', 'mail')->has('notify.groups.chat'));
-        $this->put('/profile/notifications', ['prefs' => ['mentions' => 'app', 'chat' => 'mail', 'tasks' => 'bogus']])->assertSessionHasErrors('prefs.tasks');
-        $this->put('/profile/notifications', ['prefs' => ['mentions' => 'app', 'chat' => 'mail']])->assertSessionHasNoErrors();
+        // The person changes them from the profile page, within what is allowed (no digest for staff, chat locked).
+        $this->actingAs($u)->get('/profile')->assertInertia(fn (Assert $p) => $p->where('notify.prefs.mentions', 'mail')->where('notify.prefs.tasks', 'app')
+            ->where('notify.allowed.chat', ['app'])->where('notify.allowed.tasks', ['app', 'mail'])->where('notify.manager', false));
+        $this->put('/profile/notifications', ['prefs' => ['mentions' => 'app', 'tasks' => 'bogus']])->assertSessionHasErrors('prefs.tasks');
+        $this->put('/profile/notifications', ['prefs' => ['mentions' => 'app', 'tasks' => 'mail', 'finance' => 'digest', 'chat' => 'mail']])->assertSessionHasNoErrors();
         $u->refresh();
+        $this->assertSame(['mentions' => 'app', 'tasks' => 'mail'], $u->notify_prefs, 'digest and chat email not allowed: not saved');
         $u->notify(new TaskNotification(['kind' => 'task.mentioned', 'title' => 'أشار إليك', 'url' => '/tasks/1']));
-        $u->notify(new TaskNotification(['kind' => 'chat.reply', 'title' => 'رد', 'url' => '/chat']));
-        $this->assertSame(['notify.task.assigned', 'notify.chat.reply'], OutboxMail::orderBy('id')->pluck('kind')->all());
+        $u->notify(new TaskNotification(['kind' => 'task.status', 'title' => 'تغيرت الحالة', 'url' => '/tasks/1']));
+        $u->notify(new TaskNotification(['kind' => 'chat.dm', 'title' => 'رسالة', 'url' => '/chat']));
+        $this->assertSame(['notify.task.assigned', 'notify.task.status'], OutboxMail::orderBy('id')->pluck('kind')->all());
 
         // Portal accounts get no notification emails (they have their own client emails).
         $portal = User::factory()->create();
@@ -173,19 +188,64 @@ class MailTest extends TestCase
         $this->assertFalse(NotificationPrefs::mailable($portal));
     }
 
-    public function test_daily_digest_lists_unread_notifications_of_digest_groups_once(): void
+    public function test_admin_controls_who_gets_automatic_email(): void
+    {
+        [$staff, $mgr] = $this->staffAndManager();
+        $this->assertFalse(MailSettings::isManager($staff));
+        $this->assertTrue(MailSettings::isManager($mgr));
+        $approval = fn (User $u) => $u->notify(new TaskNotification(['kind' => 'hr.leave_requested', 'title' => 'طلب إجازة', 'url' => '/hr/leaves']));
+
+        // «المدراء فقط» for every group: staff keep everything in-app, managers still get their follow-ups.
+        $this->actingAs($this->admin())->get('/settings/mail')->assertInertia(fn (Assert $p) => $p->where('automation.enabled', true)
+            ->where('automation.groups.approvals', 'all')->where('automation.groups.chat', 'off')->where('automation.digest', 'managers'));
+        $groups = collect(NotificationPrefs::groups())->map(fn () => 'managers')->all();
+        $this->put('/settings/mail/automation', ['enabled' => true, 'groups' => $groups + ['chat' => 'all'], 'digest' => 'managers', 'deliverables' => true, 'invoices' => false])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('off', MailSettings::automation()['groups']['chat'], 'chat stays in-app');
+        $staff->notify(new TaskNotification(['kind' => 'task.assigned', 'title' => 'مهمة', 'url' => '/tasks/1']));
+        $approval($mgr);
+        $this->assertSame(['lina@example.com'], OutboxMail::pluck('to_email')->all());
+        $this->assertSame('app', NotificationPrefs::of($staff)['mentions']);
+
+        // One group off for everyone.
+        $this->put('/settings/mail/automation', ['enabled' => true, 'groups' => ['approvals' => 'off'], 'digest' => 'managers', 'deliverables' => true, 'invoices' => false]);
+        $approval($mgr);
+        $this->assertSame(1, OutboxMail::count());
+
+        // Master switch off: no automatic email at all (but «forgot password» still works).
+        $this->put('/settings/mail/automation', ['enabled' => false, 'groups' => [], 'digest' => 'all', 'deliverables' => true, 'invoices' => true]);
+        $mgr->notify(new TaskNotification(['kind' => 'task.assigned', 'title' => 'مهمة', 'url' => '/tasks/1']));
+        $this->assertSame(0, NotificationPrefs::sendDigests());
+        $this->assertSame(0, ClientMail::remindDeliverables());
+        $this->assertSame(1, OutboxMail::count());
+        auth()->logout();
+        $this->post('/forgot-password', ['email' => 'sami@example.com']);
+        $this->assertSame(1, OutboxMail::where('kind', 'account.reset')->count());
+
+        $this->actingAs($staff)->put('/settings/mail/automation', ['enabled' => true, 'digest' => 'all', 'deliverables' => true, 'invoices' => true])->assertForbidden();
+    }
+
+    public function test_daily_digest_is_for_managers_who_turn_it_on(): void
     {
         Carbon::setTestNow('2026-12-10 08:00');
-        $u = User::factory()->create(['email' => 'lina@example.com']);
-        $u->notify(new TaskNotification(['kind' => 'task.comment', 'title' => 'تعليق على تصميم الجناح', 'url' => '/tasks/5']));
-        $u->notify(new TaskNotification(['kind' => 'finance.budget_alert', 'title' => 'الميزانية قاربت', 'url' => '/finance/budgets/1']));
-        $u->notify(new TaskNotification(['kind' => 'task.status', 'title' => 'قرأته سابقاً', 'url' => '/tasks/6']));
-        $u->unreadNotifications()->where('data->title', 'قرأته سابقاً')->update(['read_at' => now()]);
-        $nobody = User::factory()->create();
-        NotificationPrefs::save($nobody, ['tasks' => 'app', 'finance' => 'app', 'assets' => 'app', 'other' => 'app']);
-        $nobody->notify(new TaskNotification(['kind' => 'task.comment', 'title' => 'x', 'url' => '/tasks/5']));
+        [$staff, $mgr] = $this->staffAndManager();
+        foreach ([$staff, $mgr] as $u) {
+            $u->notify(new TaskNotification(['kind' => 'task.comment', 'title' => 'تعليق على تصميم الجناح', 'url' => '/tasks/5']));
+            $u->notify(new TaskNotification(['kind' => 'finance.budget_alert', 'title' => 'الميزانية قاربت', 'url' => '/finance/budgets/1']));
+            $u->notify(new TaskNotification(['kind' => 'task.status', 'title' => 'قرأته سابقاً', 'url' => '/tasks/6']));
+            $u->unreadNotifications()->where('data->title', 'قرأته سابقاً')->update(['read_at' => now()]);
+        }
+        // Off by default for everyone.
+        $this->assertSame(0, NotificationPrefs::sendDigests());
+
+        // The manager turns it on from «حسابي»; the staff member cannot.
+        $this->actingAs($mgr)->get('/profile')->assertInertia(fn (Assert $p) => $p->where('notify.manager', true)->where('notify.allowed.tasks', ['app', 'mail', 'digest']));
+        $this->put('/profile/notifications', ['prefs' => ['tasks' => 'digest', 'finance' => 'digest']])->assertSessionHasNoErrors();
+        NotificationPrefs::save($staff, ['tasks' => 'digest', 'finance' => 'digest']);
+        $this->assertSame('app', NotificationPrefs::of($staff)['tasks']);
 
         Carbon::setTestNow('2026-12-10 08:45');
+        $mgr->forceFill(['digest_sent_at' => now()->subDay()])->save();
         $this->artisan('mail:digest')->assertSuccessful();
         $digest = OutboxMail::where('kind', 'notify.digest')->get();
         $this->assertCount(1, $digest);
@@ -198,6 +258,11 @@ class MailTest extends TestCase
         Carbon::setTestNow('2026-12-11 08:45');
         NotificationPrefs::sendDigests();
         $this->assertSame(1, OutboxMail::where('kind', 'notify.digest')->count());
+
+        // The admin can open the digest to everyone.
+        MailSettings::saveAutomation(['enabled' => true, 'groups' => [], 'digest' => 'all']);
+        NotificationPrefs::save($staff, ['tasks' => 'digest']);
+        $this->assertSame('digest', NotificationPrefs::of($staff->fresh())['tasks']);
     }
 
     public function test_forgot_password_sends_the_branded_link(): void
@@ -335,7 +400,7 @@ class MailTest extends TestCase
         ClientMail::remindDeliverables();
         $this->assertSame(2, OutboxMail::count());
         $d->forceFill(['status' => 'sent'])->save();
-        $this->actingAs($this->admin())->put('/settings/mail/reminders', ['deliverables' => false, 'invoices' => false])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin())->put('/settings/mail/automation', ['enabled' => true, 'digest' => 'managers', 'deliverables' => false, 'invoices' => false])->assertSessionHasNoErrors();
         $this->assertSame(0, ClientMail::remindDeliverables());
     }
 
@@ -364,10 +429,87 @@ class MailTest extends TestCase
     public function test_old_mail_is_pruned_with_its_files(): void
     {
         $m = Outbox::queue('a@example.com', 'x', [], ['attachments' => [['name' => 'a.pdf', 'content' => '%PDF', 'mime' => 'application/pdf']]]);
-        $m->forceFill(['status' => 'failed', 'created_at' => now()->subDays(40)])->save();
+        $m->forceFill(['status' => 'failed', 'created_at' => now()->subDays(367)])->save();
+        $kept = Outbox::queue('c@example.com', 'z', []);
+        $kept->forceFill(['status' => 'sent', 'created_at' => now()->subDays(300)])->save();
         Outbox::queue('b@example.com', 'y', []);
         $this->artisan('mail:prune')->assertSuccessful();
-        $this->assertSame(['b@example.com'], OutboxMail::pluck('to_email')->all());
+        $this->assertSame(['b@example.com', 'c@example.com'], OutboxMail::orderBy('to_email')->pluck('to_email')->all(), 'kept a year');
         Storage::disk('local')->assertMissing($m->attachments[0]['path']);
+    }
+
+    public function test_a_client_that_does_not_use_email_gets_no_reminders_and_can_stop_them_from_the_link(): void
+    {
+        Carbon::setTestNow('2026-12-10 10:00');
+        $client = Client::factory()->create(['name' => 'ULFED', 'email' => 'info@ulfed.org']);
+        $project = Project::factory()->create(['client_id' => $client->id]);
+        $portal = User::factory()->create(['email' => 'contact@ulfed.org']);
+        $portal->forceFill(['is_guest' => true, 'client_id' => $client->id])->save();
+        $d = new Deliverable(['project_id' => $project->id, 'client_id' => $client->id, 'title' => 'تصميم الجناح']);
+        $d->forceFill(['status' => 'sent', 'sent_at' => now()->subDays(3)])->save();
+
+        // The reminder carries the stop link and the one-click header.
+        $this->assertSame(1, ClientMail::remindDeliverables());
+        $mail = OutboxMail::sole();
+        $this->assertNotNull($mail->unsubscribe_url);
+        $this->assertStringContainsString('أوقفوها من هنا', $mail->html);
+        Outbox::deliver();
+        $headers = $this->sent()[0]->getHeaders();
+        $this->assertSame("<{$mail->unsubscribe_url}>", $headers->get('List-Unsubscribe')->getBodyAsString());
+        $this->assertSame('List-Unsubscribe=One-Click', $headers->get('List-Unsubscribe-Post')->getBodyAsString());
+
+        // Opening the link only asks (mail scanners open links); the button stops them. A tampered link does nothing.
+        $this->get($mail->unsubscribe_url)->assertOk()->assertSee('نعم، أوقفوها');
+        $this->assertFalse($client->fresh()->mail_opt_out);
+        $other = Client::factory()->create();
+        $this->post(str_replace("/{$client->id}?", "/{$other->id}?", $mail->unsubscribe_url))->assertForbidden();
+        $this->assertFalse($other->fresh()->mail_opt_out);
+        $this->post($mail->unsubscribe_url)->assertOk()->assertSee('أُوقفت الرسائل التلقائية');
+        $this->assertTrue($client->fresh()->mail_opt_out);
+        $this->assertSame('link', $client->fresh()->mail_opt_out_source);
+
+        Carbon::setTestNow('2026-12-20 10:00');
+        $this->assertSame(0, ClientMail::remindDeliverables());
+
+        // The team turns them back on from the client page (and can turn them off there too).
+        $crm = $this->userWith(['crm.view' => 'all', 'crm.edit' => 'all']);
+        $this->actingAs($crm)->get("/crm/clients/{$client->id}")->assertInertia(fn (Assert $p) => $p->where('client.mail_opt_out', true)->where('client.mail_opt_out_source', 'link'));
+        $this->put("/crm/clients/{$client->id}/mail", ['opt_out' => false])->assertSessionHasNoErrors();
+        $this->assertSame(1, ClientMail::remindDeliverables());
+        $this->put("/crm/clients/{$client->id}/mail", ['opt_out' => true]);
+        $this->assertSame('team', $client->fresh()->mail_opt_out_source);
+        $this->actingAs($this->admin())->get('/settings/mail')->assertInertia(fn (Assert $p) => $p->where('optedOut.0.name', 'ULFED'));
+        $this->actingAs($this->userWith(['crm.view' => 'all']))->put("/crm/clients/{$client->id}/mail", ['opt_out' => false])->assertForbidden();
+    }
+
+    public function test_contract_and_statement_are_sent_with_their_pdf(): void
+    {
+        $user = $this->userWith(['crm.view' => 'all', 'crm.edit' => 'all', 'finance.view' => 'all', 'finance.create' => 'all', 'finance.edit' => 'all']);
+        $client = Client::factory()->create(['name' => 'ULFED', 'email' => 'info@ulfed.org']);
+        $client->forceFill(['mail_opt_out' => true])->save();
+
+        $draft = \App\Models\Contract::factory()->create(['client_id' => $client->id, 'status' => 'draft']);
+        $this->actingAs($user)->get("/crm/contracts/{$draft->id}")->assertInertia(fn (Assert $p) => $p->where('mail', null));
+        $this->post("/crm/contracts/{$draft->id}/email", ['to' => 'info@ulfed.org', 'subject' => 's', 'message' => 'm'])->assertSessionHasErrors('to');
+
+        $contract = \App\Models\Contract::factory()->create(['client_id' => $client->id, 'status' => 'sent', 'number' => 'CT-2026-0003', 'title' => 'إدارة حسابات']);
+        $this->get("/crm/contracts/{$contract->id}")->assertInertia(fn (Assert $p) => $p->where('mail.to', 'info@ulfed.org')->where('mail.opted_out', true));
+        $this->post("/crm/contracts/{$contract->id}/email", ['to' => 'info@ulfed.org', 'subject' => 'عقد', 'message' => 'مرفق العقد للتوقيع'])->assertSessionHasNoErrors();
+        $c = OutboxMail::where('kind', 'client.contract')->sole();
+        $this->assertSame('CT-2026-0003.pdf', $c->attachments[0]['name']);
+        $this->assertNull($c->unsubscribe_url, 'sent by hand: no stop link');
+
+        $this->issuedInvoice($client, $user, ['issue_date' => '2026-11-01', 'due_date' => '2026-11-20']);
+        $this->get("/finance/statements/{$client->id}?from=2026-01-01&to=2026-11-30")->assertInertia(fn (Assert $p) => $p->where('mail.to', 'info@ulfed.org'));
+        $this->get("/finance/statements/{$client->id}/pdf?from=2026-01-01&to=2026-11-30")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->post("/finance/statements/{$client->id}/email?from=2026-01-01&to=2026-11-30", ['to' => 'info@ulfed.org', 'subject' => 'كشف حساب', 'message' => 'مرفق كشف الحساب'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $st = OutboxMail::where('kind', 'client.statement')->sole();
+        $this->assertStringEndsWith('2026-11-30.pdf', $st->attachments[0]['name']);
+        $this->assertStringContainsString('1,200.00 USD', $st->html);
+        $this->assertStringStartsWith('%PDF', Storage::disk('local')->get($st->attachments[0]['path']));
+
+        $this->actingAs($this->userWith(['finance.view' => 'all']))
+            ->post("/finance/statements/{$client->id}/email", ['to' => 'info@ulfed.org', 'subject' => 's', 'message' => 'm'])->assertForbidden();
     }
 }

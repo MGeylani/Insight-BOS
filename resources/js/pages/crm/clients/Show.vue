@@ -100,6 +100,15 @@ const tabs = computed(() => [
                     <div><dt class="text-xs text-slate-500">المصدر</dt><dd>{{ sources[client.source] ?? '—' }}</dd></div>
                     <div v-if="client.tax_number" class="col-span-2"><dt class="text-xs text-slate-500">الرقم الضريبي</dt><dd dir="ltr" class="text-start">{{ client.tax_number }}</dd></div>
                 </dl>
+                <div v-if="!client.is_internal" class="border-t border-slate-100 pt-3">
+                    <Toggle v-if="client.can_edit" :model-value="client.mail_opt_out" label="لا يستخدم البريد (أوقف الرسائل التلقائية)"
+                        @update:model-value="(v) => router.put(`/crm/clients/${client.id}/mail`, { opt_out: v }, { preserveScroll: true })" />
+                    <p v-else-if="client.mail_opt_out" class="font-medium text-amber-700">لا يستخدم البريد</p>
+                    <p class="mt-1 text-xs text-slate-500">
+                        <template v-if="client.mail_opt_out">لا تصله تذكيرات التسليمات ولا الفواتير. أوقفها {{ client.mail_opt_out_source === 'link' ? 'العميل من رابط في البريد' : 'الفريق' }}<template v-if="client.mail_opt_out_at">&nbsp;في <span class="num">{{ client.mail_opt_out_at.slice(0, 10) }}</span></template>. الإرسال اليدوي يبقى ممكناً.</template>
+                        <template v-else>تصله التذكيرات التلقائية بالبريد. أوقفها إن كان لا يقرأ بريده.</template>
+                    </p>
+                </div>
                 <div v-if="client.notes" class="border-t border-slate-100 pt-3"><p class="text-xs text-slate-500">ملاحظات</p><p class="whitespace-pre-line">{{ client.notes }}</p></div>
                 <div v-if="leads.length" class="border-t border-slate-100 pt-3"><p class="text-xs text-slate-500">جاء من</p>
                     <p v-for="l in leads" :key="l.id"><Link :href="`/crm/leads/${l.id}`" class="text-brand hover:underline">{{ l.name }}</Link> <span class="text-xs text-slate-400">· {{ sources[l.source] ?? '' }} · {{ formatDate(l.converted_at) }}</span></p>
