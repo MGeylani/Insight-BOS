@@ -14,14 +14,14 @@ class InvoiceItem extends Model
 
     protected $fillable = [
         'invoice_id', 'service_id', 'service_category_id', 'contract_schedule_id', 'name', 'details', 'quantity', 'unit',
-        'unit_price', 'discount_percent', 'tax_rate', 'sort',
+        'unit_price', 'discount_percent', 'tax_rate', 'sort', 'doc_discount',
     ];
 
     protected function casts(): array
     {
         return [
             'quantity' => 'decimal:2', 'unit_price' => 'decimal:2',
-            'discount_percent' => 'decimal:2', 'tax_rate' => 'decimal:2',
+            'discount_percent' => 'decimal:2', 'tax_rate' => 'decimal:2', 'doc_discount' => 'decimal:2',
         ];
     }
 

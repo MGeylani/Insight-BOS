@@ -168,6 +168,11 @@ class FinanceReports
         $expenses = self::expenses($from, $to);
         $time = self::timeEntries($from, $to);
 
+        $expenses->load('costAllocations');
+        // Hours at what the month's salary makes them cost (see LaborCost); the month still running is an estimate.
+        $cost = LaborCost::coster($time);
+        $time->each(fn (TimeEntry $t) => $t->setAttribute('labor_usd', $cost($t)));
+
         $rows = match ($group) {
             'client', 'project' => self::byRecord($group, $invoices, $expenses, $time),
             'service' => self::byService($invoices, $expenses, $time),
@@ -181,6 +186,7 @@ class FinanceReports
 
         return [
             'group' => $group,
+            'estimated' => LaborCost::estimated($to),
             'rows' => $rows->all(),
             'totals' => [
                 'revenue' => round($rows->sum('revenue'), 2), 'expenses' => round($rows->sum('expenses'), 2),
@@ -206,10 +212,13 @@ class FinanceReports
             $add($i->$col, 'revenue', Profitability::netUsd($i));
         }
         foreach ($expenses as $e) {
-            $add($e->$col, 'expenses', $e->amountInBase());
+            // By who carries it: the company's share (no client, no project) lands on no row.
+            foreach ($e->carriers() as $c) {
+                $add($c[$col], 'expenses', $e->amountInBase() * $c['fraction']);
+            }
         }
         foreach ($time as $t) {
-            $add($t->$col, 'labor', $t->cost_rate !== null ? $t->minutes * (float) $t->cost_rate / 60 : 0.0);
+            $add($t->$col, 'labor', (float) $t->labor_usd);
             if ($t->$col) {
                 $rows[$t->$col]['minutes'] += (int) $t->minutes;
             }
@@ -252,10 +261,12 @@ class FinanceReports
             }
         };
         foreach ($expenses as $e) {
-            $share($e->project_id, 'expenses', $e->amountInBase());
+            foreach ($e->carriers() as $c) {
+                $share($c['project_id'], 'expenses', $e->amountInBase() * $c['fraction']);
+            }
         }
         foreach ($time as $t) {
-            $share($t->project_id, 'labor', $t->cost_rate !== null ? $t->minutes * (float) $t->cost_rate / 60 : 0.0, (int) $t->minutes);
+            $share($t->project_id, 'labor', (float) $t->labor_usd, (int) $t->minutes);
         }
 
         return array_values($rows);
@@ -277,7 +288,7 @@ class FinanceReports
             $rows[$id] ??= ['id' => $id, 'revenue' => 0.0, 'expenses' => 0.0, 'labor' => 0.0, 'minutes' => 0, 'billable_minutes' => 0];
             $rows[$id]['minutes'] += (int) $t->minutes;
             $rows[$id]['billable_minutes'] += $t->billable ? (int) $t->minutes : 0;
-            $rows[$id]['labor'] = round($rows[$id]['labor'] + ($t->cost_rate !== null ? $t->minutes * (float) $t->cost_rate / 60 : 0.0), 2);
+            $rows[$id]['labor'] = round($rows[$id]['labor'] + (float) $t->labor_usd, 2);
             if ($t->project_id && ($projectMin[$t->project_id] ?? 0) > 0) {
                 $rows[$id]['revenue'] = round($rows[$id]['revenue'] + ($projectRev[$t->project_id] ?? 0) * $t->minutes / $projectMin[$t->project_id], 2);
             }

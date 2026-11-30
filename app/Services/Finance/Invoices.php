@@ -103,8 +103,38 @@ class Invoices
                 }
             }
 
+            self::distributeDiscount($invoice);
+
             return $invoice->unsetRelation('items');
         });
+    }
+
+    /**
+     * Share the invoice discount between the lines in proportion to their value after line discounts
+     * (the last line takes the rounding difference), so tax and revenue per service follow it.
+     */
+    public static function distributeDiscount(Invoice $invoice): void
+    {
+        $lines = $invoice->items()->orderBy('sort')->orderBy('id')->get();
+        $base = round($lines->sum(fn ($l) => $l->netBeforeDocDiscount()), 2);
+        $value = (float) $invoice->discount_value;
+        $total = match (true) {
+            $base <= 0 || $value <= 0 || ! $invoice->discount_type => 0.0,
+            $invoice->discount_type === 'percent' => round($base * min($value, 100) / 100, 2),
+            default => min($value, $base),
+        };
+        $left = $total;
+        $carriers = $lines->filter(fn ($l) => $l->netBeforeDocDiscount() > 0)->values();
+        foreach ($lines as $l) {
+            $share = 0.0;
+            if ($total > 0 && $l->netBeforeDocDiscount() > 0) {
+                $share = $l->is($carriers->last()) ? round($left, 2) : min(round($total * $l->netBeforeDocDiscount() / $base, 2), $left);
+                $left = round($left - $share, 2);
+            }
+            if ((float) $l->doc_discount !== $share) {
+                $l->forceFill(['doc_discount' => $share])->save();
+            }
+        }
     }
 
     public static function issue(Invoice $invoice, User $by): Invoice
@@ -195,7 +225,7 @@ class Invoices
     {
         return DB::transaction(function () use ($invoice, $userId) {
             $copy = new Invoice([
-                ...$invoice->only('client_id', 'contact_id', 'project_id', 'contract_id', 'title', 'currency', 'intro', 'terms', 'notes', 'payment_details'),
+                ...$invoice->only('client_id', 'contact_id', 'project_id', 'contract_id', 'title', 'currency', 'intro', 'terms', 'notes', 'payment_details', 'discount_type', 'discount_value'),
                 'owner_id' => $userId,
                 'created_by' => $userId,
                 'source_invoice_id' => $invoice->id,
@@ -217,7 +247,7 @@ class Invoices
             'client_id' => $clientId, 'contact_id' => null, 'project_id' => null, 'contract_id' => null, 'quote_id' => null,
             'title' => '', 'currency' => $currency, 'issue_date' => today()->toDateString(), 'due_date' => null,
             'intro' => '', 'terms' => self::defaultTerms() ?? '', 'notes' => '', 'payment_details' => self::defaultPaymentDetails() ?? '',
-            'owner_id' => null, 'items' => [],
+            'owner_id' => null, 'items' => [], 'discount_type' => 'percent', 'discount_value' => 0,
         ];
     }
 

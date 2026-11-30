@@ -23,6 +23,7 @@ const form = useForm({
     client_id: blank(props.form.client_id), contact_id: blank(props.form.contact_id), project_id: blank(props.form.project_id),
     owner_id: blank(props.form.owner_id), issue_date: blank(props.form.issue_date), due_date: blank(props.form.due_date),
     items: props.form.items.map((i) => ({ time_ids: [], contract_schedule_id: null, ...i, _key: Math.random() })),
+    discount_type: props.form.discount_type ?? 'percent', discount_value: props.form.discount_value ?? 0,
 });
 
 const client = computed(() => props.clients.find((c) => c.id === Number(form.client_id)));
@@ -54,7 +55,9 @@ function move(i, d) {
     const [x] = form.items.splice(i, 1);
     form.items.splice(j, 0, x);
 }
-const totals = computed(() => sumLines(form.items, taxRate));
+// The agency sells services, not hours: the «الساعات المعتمدة» source stays in the code but is not offered.
+const billHours = false;
+const totals = computed(() => sumLines(form.items, taxRate, { type: form.discount_type, value: form.discount_value }));
 const hasTax = computed(() => form.items.some((it) => taxRate(it) > 0));
 const itemError = (i, f) => form.errors[`items.${i}.${f}`];
 
@@ -161,7 +164,7 @@ const heading = computed(() => (props.invoice ? 'تعديل مسودة الفا�
                     <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 p-4">
                         <h3 class="me-auto font-semibold text-navy">بنود الفاتورة</h3>
                         <Btn v-if="client" variant="secondary" size="sm" @click="openSchedules"><FileSignature class="size-4" /> من دفعات العقود</Btn>
-                        <Btn v-if="form.project_id" variant="secondary" size="sm" @click="openTime"><Timer class="size-4" /> الساعات المعتمدة</Btn>
+                        <Btn v-if="form.project_id && billHours" variant="secondary" size="sm" @click="openTime"><Timer class="size-4" /> الساعات المعتمدة</Btn>
                         <select v-if="services.length" v-model="picker" class="field-input w-auto max-w-xs" @change="addService">
                             <option value="">+ من كتالوج الخدمات…</option>
                             <optgroup v-for="g in servicesByCategory" :key="g.id" :label="g.name">
@@ -228,6 +231,13 @@ const heading = computed(() => (props.invoice ? 'تعديل مسودة الفا�
                     <dl class="space-y-2.5 text-sm">
                         <div class="flex justify-between"><dt class="text-slate-500">المجموع</dt><dd class="num">{{ formatNumber(totals.subtotal) }}</dd></div>
                         <div v-if="totals.discount" class="flex justify-between"><dt class="text-slate-500">الخصم</dt><dd class="num text-red-600">- {{ formatNumber(totals.discount) }}</dd></div>
+                        <div class="flex items-center justify-between gap-2"><dt class="text-slate-500">خصم على الفاتورة</dt>
+                            <dd class="flex items-center gap-1">
+                                <input v-model="form.discount_value" type="number" min="0" step="0.01" dir="ltr" class="field-input w-24 py-1 text-start" />
+                                <select v-model="form.discount_type" class="field-input w-auto py-1"><option value="percent">%</option><option value="amount">{{ form.currency }}</option></select>
+                            </dd></div>
+                        <p v-if="form.errors.discount_value" class="field-error">{{ form.errors.discount_value }}</p>
+                        <div v-if="totals.invoice_discount" class="flex justify-between text-xs"><dt class="text-slate-500">يُوزَّع على البنود بنسبة قيمتها</dt><dd class="num text-red-600">- {{ formatNumber(totals.invoice_discount) }}</dd></div>
                         <div v-if="hasTax" class="flex justify-between"><dt class="text-slate-500">الضريبة</dt><dd class="num">{{ formatNumber(totals.tax) }}</dd></div>
                         <div class="flex justify-between border-t border-slate-100 pt-3 text-base font-bold text-navy"><dt>الإجمالي</dt><dd class="num">{{ money(totals.total, form.currency) }}</dd></div>
                     </dl>

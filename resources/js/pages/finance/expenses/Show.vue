@@ -14,12 +14,31 @@ import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { money, usd } from '@/lib/crm';
 import { expenseStatusTone, settlementTone } from '@/lib/finance';
 
-const props = defineProps({ expense: Object, files: Object, statuses: Object, paidBy: Object, settlements: Object, receiptRequired: Boolean, log: Array });
+const props = defineProps({ expense: Object, files: Object, statuses: Object, paidBy: Object, settlements: Object, receiptRequired: Boolean, log: Array, carrierOptions: { type: Object, default: null } });
 const page = usePage();
 const e = computed(() => props.expense);
 const errors = computed(() => Object.values(page.props.errors ?? {}));
 const busy = ref(false);
-const approve = () => router.post(`/finance/expenses/${e.value.id}/approve`, {}, { preserveScroll: true, onStart: () => (busy.value = true), onFinish: () => (busy.value = false) });
+// Approval decides who carries the expense: as entered, the company (overhead), a client / project, or several by percent.
+const carrying = ref(false);
+const carryMode = ref('own');
+const rows = ref([]);
+const blankRow = () => ({ kind: 'project', project_id: '', client_id: '', percent: 100 });
+const openCarry = () => {
+    const c = e.value.carriers ?? [];
+    carryMode.value = !c.length ? 'own' : c.length === 1 && !c[0].project_id && !c[0].client_id ? 'company' : 'split';
+    rows.value = c.length ? c.map((x) => ({ kind: x.project_id ? 'project' : x.client_id ? 'client' : 'company', project_id: x.project_id ?? '', client_id: x.client_id ?? '', percent: x.percent })) : [blankRow()];
+    carrying.value = true;
+};
+const rowsTotal = computed(() => Math.round(rows.value.reduce((s, r) => s + Number(r.percent || 0), 0) * 100) / 100);
+const allocation = () => (carryMode.value === 'own' ? (e.value.status === 'approved' ? [{ project_id: e.value.project?.id ?? null, client_id: e.value.client_id ?? null, percent: 100 }] : null)
+    : carryMode.value === 'company' ? [{ project_id: null, client_id: null, percent: 100 }]
+        : rows.value.map((r) => ({ project_id: r.kind === 'project' ? r.project_id || null : null, client_id: r.kind === 'client' ? r.client_id || null : null, percent: Number(r.percent || 0) })));
+const opts = { preserveScroll: true, onStart: () => (busy.value = true), onFinish: () => (busy.value = false), onSuccess: () => (carrying.value = false) };
+const approve = () => (props.carrierOptions ? openCarry() : router.post(`/finance/expenses/${e.value.id}/approve`, {}, opts));
+const confirmCarry = () => (e.value.status === 'approved'
+    ? router.put(`/finance/expenses/${e.value.id}/allocation`, { allocation: allocation() }, opts)
+    : router.post(`/finance/expenses/${e.value.id}/approve`, { allocation: allocation() }, opts));
 
 const rejecting = ref(false);
 const rejectForm = useForm({ reason: '' });
@@ -39,6 +58,7 @@ const cancel = () => cancelForm.post(`/finance/expenses/${e.value.id}/cancel`, {
                     <Btn variant="ghost" class="!text-red-600" @click="rejecting = true"><X class="size-4" /> رفض</Btn>
                     <Btn :loading="busy" :disabled="receiptRequired && !e.has_receipt" @click="approve"><Check class="size-4" /> اعتماد</Btn>
                 </template>
+                <Btn v-if="e.can.allocate && carrierOptions" variant="secondary" @click="openCarry"><Briefcase class="size-4" /> التحميل</Btn>
                 <Btn v-if="e.can.cancel" variant="ghost" class="!text-red-600" @click="cancelling = true"><Ban class="size-4" /> {{ e.status === 'pending' ? 'سحب' : 'إلغاء' }}</Btn>
             </template>
         </PageHeader>
@@ -64,6 +84,10 @@ const cancel = () => cancelForm.post(`/finance/expenses/${e.value.id}/cancel`, {
                         </div>
                         <div><p class="text-xs text-slate-500">الحالة</p><div class="mt-2 flex flex-wrap gap-1"><Badge :tone="expenseStatusTone[e.status]">{{ statuses[e.status] }}</Badge><Badge v-if="e.settlement" :tone="settlementTone[e.settlement]">{{ settlements[e.settlement] }}</Badge></div></div>
                         <div><p class="text-xs text-slate-500">التصنيف</p><p class="mt-1 font-semibold text-slate-800">{{ e.category?.name }}</p></div>
+                    </div>
+                    <div v-if="e.carriers?.length" class="border-t border-slate-100 px-6 py-3 text-sm">
+                        <span class="text-slate-500">محمَّل على:</span>
+                        <span v-for="(c, i) in e.carriers" :key="i" class="ms-2 inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700">{{ c.label }} <span class="num">{{ c.percent }}%</span></span>
                     </div>
                     <dl class="grid gap-3 border-t border-slate-100 p-6 text-sm sm:grid-cols-2">
                         <div class="flex items-center gap-2"><CalendarDays class="size-4 text-slate-400" /> {{ formatDate(e.date) }}</div>
@@ -116,6 +140,32 @@ const cancel = () => cancelForm.post(`/finance/expenses/${e.value.id}/cancel`, {
             <Field label="السبب" id="cx" :error="cancelForm.errors.reason || cancelForm.errors.status" :required="e.status !== 'pending'"><textarea id="cx" v-model="cancelForm.reason" rows="3" class="field-input" /></Field>
             <p class="mt-3 text-xs text-slate-500">يبقى رقم المصروف في السجل بحالة «ملغى»، ويخرج من التقارير ورصيد الحساب.</p>
             <template #footer><Btn variant="secondary" @click="cancelling = false">تراجع</Btn><Btn variant="danger" :loading="cancelForm.processing" @click="cancel">تأكيد</Btn></template>
+        </Modal>
+        <Modal v-model="carrying" :title="e.status === 'approved' ? 'تحميل المصروف' : 'اعتماد المصروف وتحميله'">
+            <p class="mb-3 text-sm text-slate-600">على من يُحمَّل هذا المصروف في الميزانيات والربحية والتقارير؟</p>
+            <div class="space-y-2 text-sm">
+                <label class="flex items-center gap-2"><input v-model="carryMode" type="radio" value="own" /> كما أُدخل<span class="text-slate-500">({{ e.project ? e.project.name : 'بلا مشروع' }})</span></label>
+                <label class="flex items-center gap-2"><input v-model="carryMode" type="radio" value="company" /> الشركة (مصروف إداري)</label>
+                <label class="flex items-center gap-2"><input v-model="carryMode" type="radio" value="split" /> عميل أو مشروع، أو توزيع بنسب</label>
+            </div>
+            <div v-if="carryMode === 'split' && carrierOptions" class="mt-3 space-y-2">
+                <div v-for="(r, i) in rows" :key="i" class="flex flex-wrap items-center gap-2">
+                    <select v-model="r.kind" class="field-input w-auto py-1.5"><option value="project">مشروع</option><option value="client">عميل</option><option value="company">الشركة</option></select>
+                    <select v-if="r.kind === 'project'" v-model="r.project_id" class="field-input min-w-40 flex-1 py-1.5"><option value="">—</option><option v-for="p in carrierOptions.projects" :key="p.id" :value="p.id">{{ p.label }}</option></select>
+                    <select v-else-if="r.kind === 'client'" v-model="r.client_id" class="field-input min-w-40 flex-1 py-1.5"><option value="">—</option><option v-for="c in carrierOptions.clients" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+                    <span v-else class="flex-1 text-sm text-slate-500">مصروف إداري</span>
+                    <input v-model="r.percent" type="number" min="0" max="100" step="0.01" dir="ltr" class="field-input w-24 py-1.5 text-start" /><span class="text-slate-500">%</span>
+                    <button v-if="rows.length > 1" type="button" class="text-slate-400 hover:text-red-600" @click="rows.splice(i, 1)"><X class="size-4" /></button>
+                </div>
+                <div class="flex items-center justify-between">
+                    <Btn size="sm" variant="secondary" @click="rows.push({ ...blankRow(), percent: Math.max(0, 100 - rowsTotal) })">+ جهة</Btn>
+                    <span class="num text-sm" :class="rowsTotal === 100 ? 'text-emerald-700' : 'text-red-600'">المجموع {{ rowsTotal }}%</span>
+                </div>
+            </div>
+            <template #footer>
+                <Btn variant="secondary" @click="carrying = false">تراجع</Btn>
+                <Btn :loading="busy" :disabled="carryMode === 'split' && rowsTotal !== 100" @click="confirmCarry">{{ e.status === 'approved' ? 'حفظ' : 'اعتماد' }}</Btn>
+            </template>
         </Modal>
     </AppLayout>
 </template>

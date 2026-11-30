@@ -9,7 +9,9 @@ $q = $d['invoice'];
 $c = $d['client'];
 $co = $d['company'];
 $t = $d['totals'];
-$hasDiscount = $t['discount'] > 0;
+$lineDiscount = round($t['discount'] - ($t['invoice_discount'] ?? 0), 2);
+$hasDiscount = $lineDiscount > 0; // the per-line discount column
+$docDiscount = (float) ($t['invoice_discount'] ?? 0);
 $hasTax = $t['tax'] > 0;
 ?>
 <html dir="rtl" lang="ar">
@@ -131,7 +133,8 @@ $hasTax = $t['tax'] > 0;
 
 <table class="totals" align="left">
     <tr><td>المجموع</td><td class="e num"><?= $m($t['subtotal']) ?></td></tr>
-    <?php if ($hasDiscount) { ?><tr><td>الخصم</td><td class="e num">- <?= $m($t['discount']) ?></td></tr><?php } ?>
+    <?php if ($hasDiscount) { ?><tr><td>الخصم</td><td class="e num">- <?= $m($lineDiscount) ?></td></tr><?php } ?>
+    <?php if ($docDiscount > 0) { ?><tr><td>خصم على الفاتورة<?= ! empty($q['discount_label']) ? ' ('.e($q['discount_label']).')' : '' ?></td><td class="e num">- <?= $m($docDiscount) ?></td></tr><?php } ?>
     <?php if ($hasTax) { ?><tr><td>الضريبة</td><td class="e num"><?= $m($t['tax']) ?></td></tr><?php } ?>
     <tr class="grand"><td>الإجمالي</td><td class="e num"><?= $m($t['total']) ?> <?= e($q['currency']) ?></td></tr>
     <?php if ($d['paid'] > 0) { ?>

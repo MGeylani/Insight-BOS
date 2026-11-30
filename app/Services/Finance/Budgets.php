@@ -72,15 +72,16 @@ class Budgets
     {
         return Expense::approved()
             ->whereDate('date', '>=', $b->period_start)->whereDate('date', '<=', $b->period_end)
-            ->when($b->project_id, fn ($q) => $q->where('project_id', $b->project_id))
+            // A project's budget counts what the project carries: its own expenses and the shares loaded onto it.
+            ->when($b->project_id, fn ($q) => $q->carriedBy('project_id', $b->project_id))
             ->when($b->cost_center_id, fn ($q) => $q->where('cost_center_id', $b->cost_center_id));
     }
 
     /** USD per category (approved expenses in scope and period). @return array<int, float> */
     private static function byCategory(Budget $b): array
     {
-        return self::expensesQuery($b)->get(['category_id', 'amount', 'fx_rate'])->groupBy('category_id')
-            ->map(fn ($rows) => round($rows->sum(fn (Expense $e) => $e->amountInBase()), 2))->all();
+        return self::expensesQuery($b)->with('costAllocations')->get(['id', 'category_id', 'amount', 'fx_rate', 'project_id', 'client_id'])->groupBy('category_id')
+            ->map(fn ($rows) => round($rows->sum(fn (Expense $e) => $e->amountInBase() * ($b->project_id ? $e->shareOf('project_id', $b->project_id) : 1)), 2))->all();
     }
 
     /** Cost of logged hours in scope and period (projects and the whole company; cost centers have none). */

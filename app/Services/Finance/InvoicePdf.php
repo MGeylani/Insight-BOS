@@ -69,6 +69,7 @@ class InvoicePdf
                 'terms' => $invoice->terms,
                 'notes' => $invoice->notes,
                 'payment_details' => $invoice->payment_details,
+                'discount_label' => $invoice->discount_type === 'percent' ? $label($invoice->discount_value).'%' : null,
             ],
             'items' => $invoice->items->map(fn ($it) => [
                 'name' => $it->name,
@@ -80,7 +81,7 @@ class InvoicePdf
                 'discount_percent_label' => $label($it->discount_percent),
                 'tax_rate' => (float) $it->tax_rate,
                 'tax_rate_label' => $label($it->tax_rate),
-                'net' => $it->net(),
+                'net' => $it->netBeforeDocDiscount(),
             ])->all(),
             'totals' => $totals,
             'paid' => $paid,

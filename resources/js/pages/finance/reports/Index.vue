@@ -83,6 +83,7 @@ const r = computed(() => props.report);
 
         <!-- Profitability -->
         <div v-else class="card overflow-x-auto">
+            <p class="border-b border-slate-100 px-5 py-2.5 text-xs text-slate-500">تكلفة الساعات = راتب الشهر (الأساسي + البدلات) ÷ ساعات الموظف المسجّلة فيه، فيُحمَّل وقت الفراغ على العمل المنجز. المصروفات بحسب تحميلها عند الاعتماد.<template v-if="report.estimated"> أرقام الشهر الجاري تقديرية حتى نهايته.</template></p>
             <table class="tbl">
                 <thead><tr><th>{{ singular[p.group] }}</th><th>الإيراد</th><th>المصروفات</th><th>الساعات</th><th>تكلفة الساعات</th><th>الربح</th><th>الهامش</th></tr></thead>
                 <tbody>

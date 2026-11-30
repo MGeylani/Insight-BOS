@@ -127,7 +127,8 @@ class InvoiceController extends Controller
         return Inertia::render('finance/invoices/Show', [
             'invoice' => [
                 ...self::row($invoice),
-                ...$invoice->only('client_id', 'intro', 'terms', 'notes', 'payment_details', 'fx_rate', 'cancel_reason'),
+                ...$invoice->only('client_id', 'intro', 'terms', 'notes', 'payment_details', 'fx_rate', 'cancel_reason', 'discount_type'),
+                'discount_value' => (float) $invoice->discount_value,
                 'contact' => $invoice->contact?->only('id', 'name', 'phone', 'email'),
                 'project' => $invoice->project?->only('id', 'name', 'number'),
                 'contract' => $invoice->contract?->only('id', 'number', 'title'),
@@ -174,6 +175,7 @@ class InvoiceController extends Controller
             'issue_date' => $invoice->issue_date?->toDateString(),
             'due_date' => $invoice->due_date?->toDateString(),
             'intro' => $invoice->intro ?? '', 'terms' => $invoice->terms ?? '', 'notes' => $invoice->notes ?? '', 'payment_details' => $invoice->payment_details ?? '',
+            'discount_type' => $invoice->discount_type ?? 'percent', 'discount_value' => (float) $invoice->discount_value,
             'items' => $invoice->items->map(fn (InvoiceItem $it) => [
                 ...$it->only('service_id', 'service_category_id', 'contract_schedule_id', 'name', 'details', 'unit'),
                 'quantity' => (float) $it->quantity, 'unit_price' => (float) $it->unit_price, 'discount_percent' => (float) $it->discount_percent,
@@ -329,7 +331,8 @@ class InvoiceController extends Controller
             'unit_price' => (float) $it->unit_price,
             'discount_percent' => (float) $it->discount_percent,
             'tax_rate' => (float) $it->tax_rate,
-            'net' => $it->net(),
+            // Shown before the invoice discount (that one has its own line in the totals).
+            'net' => $it->netBeforeDocDiscount(),
             'tax' => $it->taxAmount(),
             'schedule' => $it->schedule?->only('id', 'title'),
             'minutes' => (int) $it->timeEntries->sum('minutes'),
@@ -354,6 +357,8 @@ class InvoiceController extends Controller
             'notes' => ['nullable', 'string', 'max:5000'],
             'payment_details' => ['nullable', 'string', 'max:5000'],
             'owner_id' => ['nullable', 'exists:users,id'],
+            'discount_type' => ['nullable', 'in:percent,amount'],
+            'discount_value' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
             'items' => ['array', 'max:200'],
             'items.*.service_id' => ['nullable', 'exists:services,id'],
             'items.*.service_category_id' => ['nullable', 'exists:service_categories,id'],
@@ -373,6 +378,11 @@ class InvoiceController extends Controller
         ]);
         $items = $data['items'] ?? [];
         unset($data['items']);
+        $data['discount_value'] = (float) ($data['discount_value'] ?? 0);
+        $data['discount_type'] = $data['discount_value'] > 0 ? ($data['discount_type'] ?? 'percent') : null;
+        if ($data['discount_type'] === 'percent' && $data['discount_value'] > 100) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['discount_value' => 'نسبة الخصم لا تتجاوز 100%.']);
+        }
 
         return [$data, array_values($items)];
     }

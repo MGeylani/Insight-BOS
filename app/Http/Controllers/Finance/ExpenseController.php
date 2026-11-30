@@ -182,13 +182,25 @@ class ExpenseController extends Controller
                     ],
                 ]),
                 'has_receipt' => Expenses::hasReceipt($expense),
+                // Who carries it: rows chosen at approval, else its own project / client (or the company when it has neither).
+                'carriers' => collect($expense->load('costAllocations.project:id,name,number', 'costAllocations.client:id,name')->costAllocations)->map(fn ($a) => [
+                    'project_id' => $a->project_id, 'client_id' => $a->client_id, 'percent' => $a->percent,
+                    'label' => $a->project ? trim($a->project->number.' · '.$a->project->name) : ($a->client?->name ?? 'الشركة (إداري)'),
+                ])->values(),
+                'client_id' => $expense->client_id,
                 'can' => [
+                    'allocate' => $expense->status === 'approved' && $user->permissionScope('finance.approve') === 'all',
                     'edit' => Expenses::canEdit($user, $expense),
                     'decide' => Expenses::canDecide($user, $expense),
                     'cancel' => Expenses::canCancel($user, $expense),
                 ],
             ],
             'files' => Attachments::payload($expense, $user),
+            // Options for loading the expense onto clients / projects (approvers only).
+            'carrierOptions' => Expenses::canDecide($user, $expense) || ($expense->status === 'approved' && $user->permissionScope('finance.approve') === 'all') ? [
+                'projects' => Project::orderByDesc('id')->limit(300)->get(['id', 'number', 'name', 'client_id'])->map(fn ($p) => ['id' => $p->id, 'label' => trim($p->number.' · '.$p->name)]),
+                'clients' => \App\Models\Client::orderBy('name')->limit(1000)->get(['id', 'name']),
+            ] : null,
             'statuses' => config('finance.expense_statuses'),
             'paidBy' => config('finance.paid_by'),
             'settlements' => config('finance.settlement_labels'),
@@ -199,9 +211,31 @@ class ExpenseController extends Controller
 
     public function approve(Request $request, Expense $expense): RedirectResponse
     {
-        Expenses::approve($expense, $request->user(), $request->input('note'));
+        $data = $request->validate([
+            'note' => ['nullable', 'string', 'max:1000'],
+            'allocation' => ['nullable', 'array', 'max:20'],
+            'allocation.*.project_id' => ['nullable', 'integer', 'exists:projects,id'],
+            'allocation.*.client_id' => ['nullable', 'integer', 'exists:clients,id'],
+            'allocation.*.percent' => ['required', 'numeric', 'min:0', 'max:100'],
+        ]);
+        Expenses::approve($expense, $request->user(), $data['note'] ?? null, $data['allocation'] ?? null);
 
         return back()->with('success', "اعتُمد المصروف {$expense->number}.");
+    }
+
+    /** Change who carries an approved expense (finance approvers). */
+    public function allocate(Request $request, Expense $expense): RedirectResponse
+    {
+        abort_unless($expense->status === 'approved' && $request->user()->permissionScope('finance.approve') === 'all', 403);
+        $data = $request->validate([
+            'allocation' => ['required', 'array', 'min:1', 'max:20'],
+            'allocation.*.project_id' => ['nullable', 'integer', 'exists:projects,id'],
+            'allocation.*.client_id' => ['nullable', 'integer', 'exists:clients,id'],
+            'allocation.*.percent' => ['required', 'numeric', 'min:0', 'max:100'],
+        ]);
+        Expenses::allocate($expense, Expenses::cleanAllocation($data['allocation']));
+
+        return back()->with('success', 'حُفظ تحميل المصروف.');
     }
 
     public function reject(Request $request, Expense $expense): RedirectResponse
