@@ -111,14 +111,16 @@ class NotificationPrefs
     {
         $kind = (string) ($data['kind'] ?? 'other');
         $title = (string) ($data['title'] ?? 'إشعار جديد');
-        Outbox::toUser($user, $title, [
-            'title' => $title,
+        [$subject, $m] = MailTexts::mail('notify.instant', [
+            'الاسم' => $user->name,
+            'عنوان_الإشعار' => $title,
+            'نص_الإشعار' => $data['body'] ?? '',
+        ], [
             'preview' => $data['body'] ?? null,
-            'greeting' => "مرحباً {$user->name}،",
-            'lines' => array_values(array_filter([$data['body'] ?? null])),
             'button' => ['label' => 'فتح في Insight BOS', 'url' => url((string) ($data['url'] ?? '/dashboard'))],
             'footer' => 'تصلك هذه الرسالة حسب تفضيلات الإشعار في ملفك الشخصي ('.url('/profile').').',
-        ], 'notify.'.$kind);
+        ]);
+        Outbox::toUser($user, $subject, $m, 'notify.'.$kind);
     }
 
     /**
@@ -147,10 +149,11 @@ class NotificationPrefs
             }
             $labels = self::groups();
             $count = $items->count();
-            Outbox::toUser($user, "ملخص إشعاراتك: {$count} ".($count === 1 ? 'إشعار' : 'إشعارات'), [
-                'title' => 'ملخص إشعاراتك اليومي',
-                'greeting' => "صباح الخير {$user->name}،",
-                'lines' => ["لديك {$count} ".($count === 1 ? 'إشعار غير مقروء' : 'إشعارات غير مقروءة').' منذ آخر ملخص:'],
+            [$subject, $m] = MailTexts::mail('notify.digest', [
+                'الاسم' => $user->name,
+                'العدد' => $count,
+                'الإشعارات' => MailTexts::count($count, ['إشعار واحد', 'إشعاران', 'إشعارات', 'إشعاراً']),
+            ], [
                 'items' => $items->take(60)->map(fn (DatabaseNotification $x) => [
                     'title' => (string) ($x->data['title'] ?? 'إشعار'),
                     'meta' => implode(' · ', array_filter([$labels[self::groupOf((string) ($x->data['kind'] ?? 'other'))]['label'] ?? null,
@@ -160,7 +163,8 @@ class NotificationPrefs
                 'after' => $count > 60 ? ['والبقية في النظام.'] : [],
                 'button' => ['label' => 'فتح Insight BOS', 'url' => url('/dashboard')],
                 'footer' => 'غيّر ما يصلك بالبريد من ملفك الشخصي ← تفضيلات الإشعار.',
-            ], 'notify.digest');
+            ]);
+            Outbox::toUser($user, $subject, $m, 'notify.digest');
             $n++;
         });
 

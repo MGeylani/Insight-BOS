@@ -13,8 +13,10 @@ use App\Services\ActivityLogger;
 use App\Services\Finance\InvoicePdf;
 use App\Services\Finance\Receivables;
 use App\Services\Finance\StatementPdf;
+use App\Services\Portal\Portal;
 use App\Services\Sales\ContractPdf;
 use App\Services\Sales\QuotePdf;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -40,40 +42,77 @@ class ClientMail
         return array_values($out);
     }
 
-    /** Form defaults for «إرسال بالبريد». @return array<string, mixed> */
+    /** Form defaults for «إرسال بالبريد» (subject and message from «نصوص الرسائل»). @return array<string, mixed> */
     public static function draft(Invoice|Quote|Contract $doc, User $by): array
     {
         // The page may have loaded the client with a few columns only.
         $client = Client::findOrFail($doc->client_id);
-        $money = fn ($v) => number_format((float) $v, 2).' '.$doc->currency;
-        if ($doc instanceof Invoice) {
-            $subject = "فاتورة {$doc->number} — {$doc->title}";
-            $message = "مرفق فاتورة {$doc->number} ({$doc->title}) بمبلغ {$money($doc->grandTotal())}".($doc->due_date ? '، تستحق في '.Outbox::ltr($doc->due_date) : '').'.'
-                .($doc->paidAmount() > 0 ? "\nالمدفوع {$money($doc->paidAmount())}، والمتبقي {$money($doc->balance())}." : '')
-                ."\n\nشكراً لتعاملكم معنا.";
-        } elseif ($doc instanceof Quote) {
-            $subject = "عرض سعر {$doc->number} — {$doc->title}";
-            $message = "مرفق عرض السعر {$doc->number} ({$doc->title}) بإجمالي {$money($doc->totals()['total'] ?? 0)}".($doc->valid_until ? '، صالح حتى '.Outbox::ltr($doc->valid_until) : '').'.'
-                ."\n\nيسعدنا الرد على أي استفسار.";
-        } else {
-            $subject = "عقد {$doc->number} — {$doc->title}";
-            $message = "مرفق العقد {$doc->number} ({$doc->title})".($doc->status === 'sent' ? ' للمراجعة والتوقيع' : '').'.'
-                .($doc->status === 'sent' ? "\nنرجو توقيعه وإعادته إلينا ردّاً على هذه الرسالة، أو التواصل معنا لأي ملاحظة." : '')
-                ."\n\nشكراً لثقتكم.";
-        }
+        $c = MailTexts::compose(self::textKey($doc), self::vars($doc, $client));
 
-        return self::form($client, $doc->contact_id, $subject, $message, Outbox::forRecord($doc), $by);
+        return self::form($client, $doc->contact_id, $c['subject'], $c['text'], Outbox::forRecord($doc), $by);
     }
 
     /** Form defaults for sending the client's statement. @return array<string, mixed> */
     public static function statementDraft(Client $client, User $by, string $from, string $to): array
     {
-        $st = Receivables::statement($client, $from, $to);
-        $message = 'مرفق كشف حسابكم لدينا من '.Outbox::ltr($from).' إلى '.Outbox::ltr($to).'.'
-            ."\nالرصيد المستحق في نهايته: ".number_format($st['closing'], 2).' USD.'
-            ."\n\nإن كان لديكم أي ملاحظة على الكشف فيسعدنا مراجعتها معكم.";
+        $c = MailTexts::compose('client.statement', self::statementVars($client, $from, $to));
 
-        return self::form($client, null, "كشف حساب {$client->name} حتى {$to}", $message, Outbox::forRecord($client, 'client.statement'), $by);
+        return self::form($client, null, $c['subject'], $c['text'], Outbox::forRecord($client, 'client.statement'), $by);
+    }
+
+    /** The «نصوص الرسائل» message for a document. */
+    public static function textKey(Invoice|Quote|Contract $doc): string
+    {
+        return match (true) {
+            $doc instanceof Invoice => 'client.invoice',
+            $doc instanceof Quote => 'client.quote',
+            default => $doc->status === 'sent' ? 'client.contract_sign' : 'client.contract',
+        };
+    }
+
+    /** Variables of a document's texts. @return array<string, string> */
+    public static function vars(Invoice|Quote|Contract $doc, ?Client $client = null): array
+    {
+        $money = fn ($v) => number_format((float) $v, 2).' '.$doc->currency;
+        $base = ['العميل' => ($client ?? Client::find($doc->client_id))?->name ?? ''];
+        if ($doc instanceof Invoice) {
+            return $base + [
+                'رقم_الفاتورة' => (string) $doc->number,
+                'عنوان_الفاتورة' => (string) $doc->title,
+                'المبلغ' => $money($doc->grandTotal()),
+                'المدفوع' => $doc->paidAmount() > 0 ? $money($doc->paidAmount()) : '',
+                'المتبقي' => $money($doc->balance()),
+                'تاريخ_الاستحقاق' => $doc->due_date ? Outbox::ltr($doc->due_date) : '',
+            ];
+        }
+        if ($doc instanceof Quote) {
+            return $base + [
+                'رقم_العرض' => (string) $doc->number,
+                'عنوان_العرض' => (string) $doc->title,
+                'المبلغ' => $money($doc->totals()['total'] ?? 0),
+                'صالح_حتى' => $doc->valid_until ? Outbox::ltr($doc->valid_until) : '',
+            ];
+        }
+        $value = $doc->totalValue();
+
+        return $base + [
+            'رقم_العقد' => (string) $doc->number,
+            'عنوان_العقد' => (string) $doc->title,
+            'المبلغ' => $value > 0 ? $money($value) : '',
+        ];
+    }
+
+    /** @return array<string, string> */
+    private static function statementVars(Client $client, string $from, string $to): array
+    {
+        $st = Receivables::statement($client, $from, $to);
+
+        return [
+            'العميل' => $client->name,
+            'من_تاريخ' => Outbox::ltr($from),
+            'إلى_تاريخ' => Outbox::ltr($to),
+            'الرصيد' => number_format($st['closing'], 2).' USD',
+        ];
     }
 
     /** @param list<array<string, mixed>> $sent @return array<string, mixed> */
@@ -143,7 +182,7 @@ class ClientMail
         }
         $value = $contract->totalValue();
         $mail = Outbox::queue($data['to'], $data['subject'], [
-            'title' => 'عقد '.$contract->number,
+            'title' => MailTexts::compose(self::textKey($contract), self::vars($contract))['title'],
             'preview' => $contract->title,
             'lines' => [trim($data['message'])],
             'items' => array_values(array_filter([
@@ -168,7 +207,7 @@ class ClientMail
     {
         $st = Receivables::statement($client, $from, $to);
         $mail = Outbox::queue($data['to'], $data['subject'], [
-            'title' => 'كشف حساب',
+            'title' => MailTexts::compose('client.statement', self::statementVars($client, $from, $to))['title'],
             'preview' => $client->name,
             'lines' => [trim($data['message'])],
             'items' => [
@@ -197,7 +236,7 @@ class ClientMail
     /** The «stop these emails» link (signed, no login) carried by automatic client emails. */
     public static function unsubscribeUrl(Client $client): string
     {
-        return \Illuminate\Support\Facades\URL::signedRoute('mail.unsubscribe', ['client' => $client->id]);
+        return URL::signedRoute('mail.unsubscribe', ['client' => $client->id]);
     }
 
     /** Stop (or resume) automatic emails to a client. $source: team | link */
@@ -237,18 +276,21 @@ class ClientMail
             $accounts = User::where('client_id', $client->id)->where('is_guest', true)->where('is_active', true)->get();
             foreach ($accounts as $u) {
                 $count = $waiting->count();
-                $mail = Outbox::toUser($u, $count === 1 ? "تسليم بانتظار مراجعتك: {$waiting->first()->title}" : "{$count} تسليمات بانتظار مراجعتك", [
-                    'title' => 'بانتظار مراجعتك',
-                    'greeting' => "مرحباً {$u->name}،",
-                    'lines' => [$count === 1 ? 'أرسلنا لك تسليماً ما زال بانتظار اعتمادك أو طلب تعديله:' : "أرسلنا لك {$count} تسليمات ما زالت بانتظار اعتمادك أو طلب تعديلها:"],
+                [$subject, $m] = MailTexts::mail('client.deliverables', [
+                    'الاسم' => $u->name,
+                    'العميل' => $client->name,
+                    'العدد' => $count,
+                    'التسليمات' => MailTexts::count($count, ['تسليم واحد', 'تسليمان', 'تسليمات', 'تسليماً']),
+                    'أول_تسليم' => $waiting->first()->title,
+                ], [
                     'items' => $waiting->map(fn (Deliverable $d) => [
                         'title' => $d->title,
                         'meta' => implode(' · ', array_filter([$d->project?->name, 'أُرسل '.Outbox::ltr($d->sent_at)])),
                         'url' => url("/portal/deliverables/{$d->id}"),
                     ])->values()->all(),
                     'button' => ['label' => 'المراجعة في بوابة العملاء', 'url' => url('/portal/deliverables')],
-                    'after' => ['ملاحظاتك تساعدنا على التسليم في الموعد. إن احتجت مساعدة فردّ على هذه الرسالة.'],
-                ], 'client.deliverables', ['record' => $client, 'reply_to' => $waiting->first()->project?->manager?->email, 'unsubscribe' => self::unsubscribeUrl($client)]);
+                ]);
+                $mail = Outbox::toUser($u, $subject, $m, 'client.deliverables', ['record' => $client, 'reply_to' => $waiting->first()->project?->manager?->email, 'unsubscribe' => self::unsubscribeUrl($client)]);
                 $mail && $n++;
             }
         }
@@ -275,15 +317,11 @@ class ClientMail
                 if (! $to) {
                     return;
                 }
-                $money = fn ($v) => number_format((float) $v, 2).' '.$i->currency;
-                $mail = Outbox::queue($to['email'], "تذكير بفاتورة مستحقة: {$i->number}", [
-                    'title' => 'تذكير بفاتورة مستحقة',
-                    'greeting' => "مرحباً {$to['name']}،",
-                    'lines' => ["نذكّركم بأن الفاتورة {$i->number} ({$i->title}) استحقت في ".Outbox::ltr($i->due_date)." وما زال عليها {$money($i->balance())}.",
-                        'مرفق نسخة من الفاتورة. إن كنتم سددتموها فنرجو إرسال إشعار الدفع ردّاً على هذه الرسالة، وشكراً لكم.'],
+                [$subject, $m] = MailTexts::mail('client.invoice_overdue', ['الاسم' => $to['name'], 'أيام_التأخير' => $late] + self::vars($i, $i->client), [
                     'button' => self::portalButton($i->client, '/portal/invoices', 'الفواتير في بوابة العملاء'),
-                    'signature' => trim(($i->owner?->name ?? '')."\n".(QuotePdf::company()['name'] ?: 'Insight Media')),
-                ], [
+                    'signature' => trim(($i->owner?->name ?? '')."\n".MailTexts::company()),
+                ]);
+                $mail = Outbox::queue($to['email'], $subject, $m, [
                     'name' => $to['name'], 'record' => $i, 'kind' => 'client.invoice_overdue', 'reply_to' => $i->owner?->email, 'unsubscribe' => self::unsubscribeUrl($i->client),
                     'attachments' => [['name' => InvoicePdf::filename($i), 'content' => InvoicePdf::render($i), 'mime' => 'application/pdf']],
                 ]);
@@ -303,7 +341,7 @@ class ClientMail
     private static function body(Invoice|Quote $doc, User $by, string $message, array $facts, ?string $portalPath = null): array
     {
         return [
-            'title' => ($doc instanceof Invoice ? 'فاتورة ' : 'عرض سعر ').$doc->number,
+            'title' => MailTexts::compose(self::textKey($doc), self::vars($doc))['title'],
             'preview' => $doc->title,
             'lines' => [trim($message)],
             'items' => $facts,
@@ -324,7 +362,7 @@ class ClientMail
         if (! $client || ! User::where('client_id', $client->id)->where('is_guest', true)->where('is_active', true)->exists()) {
             return null;
         }
-        if (str_starts_with($path, '/portal/invoices') && ! \App\Services\Portal\Portal::financeShown()) {
+        if (str_starts_with($path, '/portal/invoices') && ! Portal::financeShown()) {
             return null;
         }
 
