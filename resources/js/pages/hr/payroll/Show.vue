@@ -60,7 +60,7 @@ const delAdj = (a) => confirm(`حذف «${a.reason}»؟`) && router.delete(`/hr/
 
 const detail = (i) => {
     if (['absence', 'unpaid_leave'].includes(i.kind)) return `${formatNumber(i.quantity, 0)} × ${money(i.rate)}`;
-    if (i.kind === 'lateness') return `${formatNumber(i.quantity, 0)} دقيقة${i.meta?.covered ? ` (غطّى رصيد الإذن ${i.meta.covered})` : ''}`;
+    if (i.kind === 'lateness') return [i.meta?.late && `وصول متأخر ${i.meta.late} د`, i.meta?.early && `خروج مبكر ${i.meta.early} د`, i.meta?.covered && `غطّى رصيد الإذن ${i.meta.covered} د`].filter(Boolean).join(' · ');
     if (i.kind === 'commission') return `${i.rate}% من ${money(i.quantity)} محصَّلة`;
     if (i.kind === 'advance') return `${money(i.meta?.amount, i.meta?.currency)} · المتبقي قبل الخصم ${money(i.meta?.balance, i.meta?.currency)}`;
     if (i.kind === 'base' && i.meta?.currency && i.meta.currency !== 'USD') return `${money(i.meta.salary, i.meta.currency)} بسعر ${i.meta.fx}`;

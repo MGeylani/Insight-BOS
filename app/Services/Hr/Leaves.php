@@ -67,7 +67,7 @@ class Leaves
             $late = 0.0;
             if ($deduct && $t->counts_lateness && $t->period === 'monthly') {
                 $days = Attendance::days(collect([$user]), $from, $to->copy()->min(today()))[$user->id] ?? [];
-                $min = (int) collect($days)->sum('late_minutes');
+                $min = (int) collect($days)->sum(fn ($d) => $d['late_minutes'] + $d['early_minutes']); // lateness = late arrival + leaving early
                 $late = $t->unit === 'hour' ? round($min / 60, 2) : round($min / max(1, Schedule::forDate($from)->dayMinutes()), 2);
             }
             $allow = self::allowance($user, $t, $on->year);

@@ -38,7 +38,7 @@ use Illuminate\Validation\ValidationException;
  * Automatic deductions (each a switch in the settings), at the day rate = (base + allowances) ÷ working days:
  *   absence      — a past working day with no attendance and no approved leave (Attendance::days)
  *   unpaid_leave — working days covered by approved leave of an unpaid type (day units)
- *   lateness     — late minutes at day rate ÷ scheduled minutes; with the HR policy «deduct lateness from the
+ *   lateness     — late-arrival + early-leave minutes at day rate ÷ scheduled minutes; with the HR policy «deduct lateness from the
  *                  permission balance» on, the minutes the monthly permission balance still covers are excused.
  *
  * Bonuses and one-off deductions are PayrollAdjustments (person, month, amount, reason). Commission is proposed as
@@ -281,12 +281,15 @@ class Payroll
             }
         }
         if ($s['deduct_lateness']) {
-            $late = (int) collect($days)->filter(fn ($d) => $inEmployment($d['date']))->sum('late_minutes');
+            $in = collect($days)->filter(fn ($d) => $inEmployment($d['date']));
+            $arrive = (int) $in->sum('late_minutes');
+            $leave = (int) $in->sum('early_minutes');
+            $late = $arrive + $leave;
             $covered = $late ? min($late, self::lateCovered($user, $period)) : 0;
             $minutes = $late - $covered;
             if ($minutes > 0) {
                 $put('lateness', $minutes * $dayRate / $dayMinutes, [
-                    'quantity' => $minutes, 'rate' => $dayRate / $dayMinutes, 'meta' => ['late' => $late, 'covered' => $covered],
+                    'quantity' => $minutes, 'rate' => $dayRate / $dayMinutes, 'meta' => ['late' => $arrive, 'early' => $leave, 'covered' => $covered],
                     'label' => "التأخير ({$minutes} دقيقة)",
                 ]);
             }
@@ -317,7 +320,7 @@ class Payroll
         $have->reject->edited->each->delete();
     }
 
-    /** Late minutes the monthly permission balance still covers (HR policy «deduct lateness from the balance»). */
+    /** Late + early minutes the monthly permission balance still covers (HR policy «deduct lateness from the balance»). */
     private static function lateCovered(User $user, Carbon $period): int
     {
         if (! Schedule::policy()['deduct_lateness']) {

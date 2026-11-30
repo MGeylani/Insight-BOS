@@ -110,7 +110,7 @@ const savePrivacy = () => priv.put('/hr/privacy', keep);
                 <h2 class="mb-4 flex items-center gap-2 font-semibold text-navy"><SlidersHorizontal class="size-4" /> سياسات الحضور</h2>
                 <div class="space-y-4">
                     <div><Toggle v-model="pol.late_compensation" label="تعويض التأخير" /><p class="ms-14 text-xs text-slate-500">من وصل متأخراً وأكمل ساعات الدوام كاملة (بالبقاء بعد نهايته) لا يُحسب متأخراً.</p></div>
-                    <div><Toggle v-model="pol.deduct_lateness" label="خصم التأخير من رصيد الإذن الشهري" /><p class="ms-14 text-xs text-slate-500">دقائق التأخير تُخصم من أنواع الإجازة الشهرية المعلَّمة «يُخصم منه التأخير» (مثل «إذن / تأخير»).</p></div>
+                    <div><Toggle v-model="pol.deduct_lateness" label="خصم التأخير من رصيد الإذن الشهري" /><p class="ms-14 text-xs text-slate-500">دقائق التأخير في الوصول والخروج المبكر تُخصم من أنواع الإجازة الشهرية المعلَّمة «يُخصم منه التأخير» (مثل «إذن / تأخير»).</p></div>
                     <div><Toggle v-model="pol.require_location" label="إلزام مشاركة الموقع عند التسجيل" /><p class="ms-14 text-xs text-slate-500">لا يُقيَّد التسجيل بالمكتب؛ يُقارن الموقع بأماكن عمل الموظف ويُعلَّم ما يقع خارجها.</p></div>
                     <Field label="بداية الأسبوع" id="ws" hint="تُحسب عليه جداول الساعات و«وقتي» وبطاقات الأسبوع في لوحة القيادة.">
                         <select id="ws" v-model="pol.week_start" class="field-input w-auto">

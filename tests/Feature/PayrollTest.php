@@ -68,7 +68,7 @@ class PayrollTest extends TestCase
         $this->bank = Account::create(['name' => 'البنك', 'type' => 'bank', 'currency' => 'USD', 'opening_balance' => 0, 'is_active' => true]);
     }
 
-    /** Present on every working day of November except the dates given (and a late start on the 11th). */
+    /** Present on every working day of November except the dates given (45 minutes late on the 11th, out 30 minutes early on the 12th). */
     private function attend(User $u, array $except = [], ?string $from = null): void
     {
         for ($d = Carbon::parse($from ?? '2026-11-01'); $d->month === 11; $d->addDay()) {
@@ -76,7 +76,8 @@ class PayrollTest extends TestCase
                 continue;
             }
             $in = $d->toDateString() === '2026-11-11' ? '09:45' : '09:00';
-            AttendanceSession::create(['user_id' => $u->id, 'check_in_at' => $d->toDateString()." $in", 'check_out_at' => $d->toDateString().' 17:00']);
+            $out = $d->toDateString() === '2026-11-12' ? '16:30' : '17:00';
+            AttendanceSession::create(['user_id' => $u->id, 'check_in_at' => $d->toDateString()." $in", 'check_out_at' => $d->toDateString()." $out"]);
         }
     }
 
@@ -142,15 +143,18 @@ class PayrollTest extends TestCase
         $this->assertSame([100.0, 1000.0], [(float) $this->item($l, 'commission')->amount, (float) $this->item($l, 'commission')->quantity]);
         $this->assertSame([200.0, 2.0], [(float) $this->item($l, 'absence')->amount, (float) $this->item($l, 'absence')->quantity]);
         $this->assertSame(100.0, (float) $this->item($l, 'unpaid_leave')->amount);
-        $this->assertSame([9.38, 45.0], [(float) $this->item($l, 'lateness')->amount, (float) $this->item($l, 'lateness')->quantity]); // 45 × 100 / 480
+        $this->assertSame([15.63, 75.0], [(float) $this->item($l, 'lateness')->amount, (float) $this->item($l, 'lateness')->quantity]); // (45 late + 30 early) × 100 / 480
+        $this->assertSame(['late' => 45, 'early' => 30, 'covered' => 0], $this->item($l, 'lateness')->meta);
         $this->assertSame(200.0, (float) $this->item($l, 'advance')->amount);
-        $this->assertSame(1940.62, $l->net()); // 2,450 − 509.38
+        $this->assertSame(1934.37, $l->net()); // 2,450 − 515.63
 
-        // The HR policy «late minutes use the monthly permission balance»: 45 minutes fit in the 4 hours, so no deduction.
+        // The HR policy «late minutes use the monthly permission balance»: 75 minutes fit in the 4 hours, so no deduction.
         Setting::put('hr.deduct_lateness', true);
         Schedule::flush();
         $this->actingAs($this->hr)->post("/hr/payroll/{$run->id}/rebuild")->assertSessionHasNoErrors();
         $this->assertNull($this->item($this->line($run, $this->ali), 'lateness'));
+        $permission = collect(\App\Services\Hr\Leaves::balances($this->ali, Carbon::parse('2026-11-30')))->firstWhere('late', '>', 0);
+        $this->assertSame(1.25, $permission['late']); // the balance counts leaving early too
 
         // Switching a deduction off removes it on the next calculation.
         $this->settings(['deduct_absence' => false]);
