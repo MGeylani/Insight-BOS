@@ -121,6 +121,7 @@ Route::middleware('auth')->group(function () {
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::post('profile/sidebar', [ProfileController::class, 'sidebar'])->name('profile.sidebar');
+    Route::put('profile/notifications', [ProfileController::class, 'notifications'])->name('profile.notifications');
     // The short guide, by role.
     Route::get('help', fn () => \Inertia\Inertia::render('Help', ['guide' => \App\Support\Guide::for(request()->user())]))->name('help');
     // «الإعدادات» in the sidebar: the first settings page this person may open.
@@ -223,6 +224,7 @@ Route::middleware('auth')->group(function () {
             Route::get('quotes/{quote}/edit', [QuoteController::class, 'edit'])->name('quotes.edit');
             Route::put('quotes/{quote}', [QuoteController::class, 'update'])->name('quotes.update');
             Route::post('quotes/{quote}/issue', [QuoteController::class, 'issue'])->name('quotes.issue');
+            Route::post('quotes/{quote}/email', [QuoteController::class, 'email'])->middleware('throttle:20,1')->name('quotes.email');
             Route::post('quotes/{quote}/accept', [QuoteController::class, 'accept'])->name('quotes.accept');
             Route::post('quotes/{quote}/reject', [QuoteController::class, 'reject'])->name('quotes.reject');
             Route::post('quotes/{quote}/cancel', [QuoteController::class, 'cancel'])->name('quotes.cancel');
@@ -391,6 +393,7 @@ Route::middleware('auth')->group(function () {
             Route::get('invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->name('invoices.edit');
             Route::put('invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
             Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue'])->name('invoices.issue');
+            Route::post('invoices/{invoice}/email', [InvoiceController::class, 'email'])->middleware('throttle:20,1')->name('invoices.email');
             Route::post('payments/{payment}/allocate', [PaymentController::class, 'allocate'])->name('payments.allocate');
             Route::delete('allocations/{allocation}', [PaymentController::class, 'deallocate'])->name('allocations.destroy');
             Route::post('payments/{payment}/refund', [PaymentController::class, 'refund'])->name('payments.refund');
@@ -655,6 +658,7 @@ Route::middleware('auth')->group(function () {
             Route::get('users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
             Route::put('users/{user}', [UserController::class, 'update'])->name('users.update');
             Route::post('users/{user}/toggle', [UserController::class, 'toggle'])->name('users.toggle');
+            Route::post('users/{user}/invite', [UserController::class, 'invite'])->middleware('throttle:10,1')->name('users.invite');
 
             Route::get('roles', [RoleTemplateController::class, 'index'])->name('roles.index');
             Route::post('roles', [RoleTemplateController::class, 'store'])->name('roles.store');
@@ -670,6 +674,13 @@ Route::middleware('auth')->group(function () {
             Route::get('system', [\App\Http\Controllers\Settings\SystemController::class, 'index'])->name('system');
             Route::post('system/backup', [\App\Http\Controllers\Settings\SystemController::class, 'backup'])->middleware('throttle:6,1')->name('system.backup');
             Route::get('system/backups/{backup}', [\App\Http\Controllers\Settings\SystemController::class, 'download'])->name('system.backups.download');
+            Route::get('system/mail/{mail}', [\App\Http\Controllers\Settings\MailController::class, 'show'])->name('system.mail.show');
+            Route::post('system/mail/{mail}/retry', [\App\Http\Controllers\Settings\MailController::class, 'retry'])->middleware('throttle:20,1')->name('system.mail.retry');
+            // Outgoing mail: SMTP, test message, client reminders.
+            Route::get('mail', [\App\Http\Controllers\Settings\MailController::class, 'edit'])->name('mail');
+            Route::put('mail', [\App\Http\Controllers\Settings\MailController::class, 'update'])->name('mail.update');
+            Route::post('mail/test', [\App\Http\Controllers\Settings\MailController::class, 'test'])->middleware('throttle:6,1')->name('mail.test');
+            Route::put('mail/reminders', [\App\Http\Controllers\Settings\MailController::class, 'reminders'])->name('mail.reminders');
             // Import from Excel / CSV at launch.
             Route::get('import', [\App\Http\Controllers\Settings\ImportController::class, 'index'])->name('import');
             Route::get('import/template/{type}', [\App\Http\Controllers\Settings\ImportController::class, 'template'])->name('import.template');

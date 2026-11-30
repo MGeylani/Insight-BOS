@@ -5,10 +5,13 @@ import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Field from '@/components/Field.vue';
 
-const props = defineProps({ user: Object });
+const props = defineProps({ user: Object, notify: Object });
 const info = useForm({ name: props.user.name, phone: props.user.phone ?? '' });
 const pwd = useForm({ current_password: '', password: '', password_confirmation: '' });
 const savePwd = () => pwd.put('/profile/password', { preserveScroll: true, onSuccess: () => pwd.reset() });
+const prefs = useForm({ prefs: { ...(props.notify?.prefs ?? {}) } });
+const setAll = (c) => Object.keys(prefs.prefs).forEach((k) => (prefs.prefs[k] = c));
+const short = { app: 'داخل النظام', mail: 'بريد فوري', digest: 'ملخص يومي' };
 </script>
 
 <template>
@@ -29,5 +32,33 @@ const savePwd = () => pwd.put('/profile/password', { preserveScroll: true, onSuc
                 <Btn type="submit" :loading="pwd.processing">تغيير كلمة المرور</Btn>
             </form>
         </div>
+
+        <form v-if="notify" class="card mt-6 overflow-hidden" @submit.prevent="prefs.put('/profile/notifications', { preserveScroll: true })">
+            <div class="flex flex-wrap items-end gap-3 border-b border-slate-100 px-6 py-4">
+                <div class="me-auto">
+                    <h2 class="font-semibold text-slate-800">تفضيلات الإشعار</h2>
+                    <p class="text-sm text-slate-500">كل إشعار يظهر داخل النظام دائماً. اختر ما يصلك بالبريد أيضاً: فوراً، أو في ملخص يومي الساعة <span class="num">{{ notify.digest_at }}</span> (بغير المقروء فقط).</p>
+                    <p v-if="!notify.live" class="mt-1 text-sm text-amber-600">البريد الصادر غير مفعّل بعد؛ تُحفظ اختياراتك وتعمل حين يُفعَّل.</p>
+                </div>
+                <div class="flex gap-1 text-xs">
+                    <span class="self-center text-slate-500">للكل:</span>
+                    <button v-for="(l, c) in short" :key="c" type="button" class="rounded-lg border border-slate-200 px-2 py-1 hover:bg-slate-50" @click="setAll(c)">{{ l }}</button>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="tbl">
+                    <thead><tr><th>المجموعة</th><th v-for="(l, c) in notify.channels" :key="c" class="text-center">{{ short[c] }}</th></tr></thead>
+                    <tbody>
+                        <tr v-for="(g, key) in notify.groups" :key="key">
+                            <td><p class="font-medium text-slate-800">{{ g.label }}</p><p class="text-xs text-slate-500">{{ g.hint }}</p></td>
+                            <td v-for="(l, c) in notify.channels" :key="c" class="text-center">
+                                <input v-model="prefs.prefs[key]" type="radio" :name="`n-${key}`" :value="c" :title="l" class="size-4 accent-brand" />
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="border-t border-slate-100 px-6 py-4"><Btn type="submit" :loading="prefs.processing">حفظ التفضيلات</Btn></div>
+        </form>
     </AppLayout>
 </template>

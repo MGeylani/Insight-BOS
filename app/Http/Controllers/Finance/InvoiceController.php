@@ -159,7 +159,24 @@ class InvoiceController extends Controller
                 'id' => $l->id, 'description' => $l->description, 'user' => $l->user?->name, 'created_at' => $l->created_at?->toIso8601String(),
             ]),
             'statuses' => config('finance.invoice_statuses'),
+            'mail' => $invoice->isIssued() && $invoice->isVisibleTo($user, 'finance.edit') ? \App\Services\Mail\ClientMail::draft($invoice, $user) : null,
         ]);
+    }
+
+    /** Email the invoice (PDF attached) through the outbox; replies go to the sender. */
+    public function email(Request $request, Invoice $invoice): RedirectResponse
+    {
+        $this->authorizeRecord($invoice, 'finance.edit');
+        $data = $request->validate([
+            'to' => ['required', 'email', 'max:190'],
+            'cc' => ['array', 'max:5'],
+            'cc.*' => ['email', 'max:190'],
+            'subject' => ['required', 'string', 'max:200'],
+            'message' => ['required', 'string', 'max:5000'],
+        ]);
+        $mail = \App\Services\Mail\ClientMail::sendInvoice($invoice, $request->user(), $data);
+
+        return back()->with('success', "أُضيفت الفاتورة إلى صندوق الصادر وتُرسل إلى {$mail->to_email} خلال دقيقة.");
     }
 
     public function edit(Request $request, Invoice $invoice): Response|RedirectResponse

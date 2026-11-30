@@ -170,3 +170,34 @@ Artisan::command('backup:restore {path : The .zip or .sql file on the server} {-
 
     return 0;
 })->purpose('Restore a database backup (replaces the current data)');
+
+// Mail (phase 8): the outbox is emptied every minute (no queue worker on the hosting); failures retry 1/5/15/60 min.
+Artisan::command('mail:send', function () {
+    $r = \App\Services\Mail\Outbox::deliver();
+    $this->info("Sent {$r['sent']}, failed {$r['failed']}.");
+})->purpose('Send the emails waiting in the outbox');
+
+\Illuminate\Support\Facades\Schedule::command('mail:send')->everyMinute()->withoutOverlapping(10);
+
+// The daily email of unread notifications for the groups each person set to «ملخص يومي».
+Artisan::command('mail:digest', function () {
+    $this->info('Queued '.\App\Services\Mail\NotificationPrefs::sendDigests().' digest(s).');
+})->purpose('Email each person the daily digest of their unread notifications');
+
+\Illuminate\Support\Facades\Schedule::command('mail:digest')->dailyAt(config('notify.digest_at', '08:45'))->withoutOverlapping();
+
+// Clients: deliverables waiting for their decision, and (when switched on) overdue invoices with the PDF.
+Artisan::command('mail:client-reminders', function () {
+    $d = \App\Services\Mail\ClientMail::remindDeliverables();
+    $i = \App\Services\Mail\ClientMail::remindInvoices();
+    $this->info("Queued $d deliverable reminder(s) and $i invoice reminder(s).");
+})->purpose('Remind clients of deliverables awaiting approval and overdue invoices');
+
+\Illuminate\Support\Facades\Schedule::command('mail:client-reminders')->dailyAt('10:00')->withoutOverlapping();
+
+// Sent and failed mail is kept 30 days in «حالة النظام».
+Artisan::command('mail:prune', function () {
+    $this->info('Deleted '.\App\Services\Mail\Outbox::prune().' old email(s).');
+})->purpose('Delete old sent and failed emails from the outbox log');
+
+\Illuminate\Support\Facades\Schedule::command('mail:prune')->dailyAt('03:10')->withoutOverlapping();

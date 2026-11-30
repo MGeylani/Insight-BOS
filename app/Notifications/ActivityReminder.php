@@ -12,7 +12,7 @@ class ActivityReminder extends Notification
     /** @return list<string> */
     public function via(object $notifiable): array
     {
-        return ['database'];
+        return ['database', \App\Notifications\Channels\OutboxChannel::class];
     }
 
     /** @return array<string, mixed> */

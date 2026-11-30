@@ -7,6 +7,7 @@ import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Badge from '@/components/Badge.vue';
 import Modal from '@/components/Modal.vue';
+import SendByEmail from '@/components/SendByEmail.vue';
 import Field from '@/components/Field.vue';
 import CrmTabs from '@/components/crm/CrmTabs.vue';
 import ContractList from '@/components/crm/ContractList.vue';
@@ -15,7 +16,7 @@ import { useAuth } from '@/lib/auth';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { money, quoteStatusTone } from '@/lib/crm';
 
-const props = defineProps({ quote: Object, copies: Array, log: Array, statuses: Object, oppStages: Object, contracts: Array, contractStatuses: Object, project: Object, files: Object });
+const props = defineProps({ quote: Object, copies: Array, log: Array, statuses: Object, oppStages: Object, contracts: Array, contractStatuses: Object, project: Object, files: Object, mail: Object });
 const { can } = useAuth();
 const page = usePage();
 const q = computed(() => props.quote);
@@ -54,6 +55,7 @@ const open = computed(() => ['sent', 'expired'].includes(q.value.status));
                 <template v-else>
                     <a :href="`${pdfUrl}?download=1`" class="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-navy-700"><FileDown class="size-4" /> تنزيل PDF</a>
                     <a :href="pdfUrl" target="_blank" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><Eye class="size-4" /> عرض</a>
+                    <SendByEmail v-if="mail" :mail="mail" :url="`/crm/quotes/${q.id}/email`" />
                 </template>
                 <template v-if="open && q.can_edit">
                     <Btn variant="secondary" class="!text-emerald-700" :loading="busy" @click="accept"><CheckCircle2 class="size-4" /> قبول</Btn>

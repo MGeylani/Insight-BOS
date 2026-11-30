@@ -1,6 +1,6 @@
 <script setup>
-// Client portal access for the client's contacts: open it (a guest account + a link to set the password),
-// send a new link, or turn it off.
+// Client portal access for the client's contacts: open it (a guest account + a set-password link, emailed),
+// email a new link, or turn it off.
 import { computed, ref } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { Building2, KeyRound, Power, DoorOpen } from '@lucide/vue';
@@ -28,7 +28,7 @@ const toggle = (u) => confirm(u.is_active ? `إيقاف دخول ${u.name} إل�
             <span class="text-xs text-slate-500">يتابع فيها العميل مشاريعه ويعتمد التسليمات ويرى فواتيره ويرسل طلباته</span>
         </div>
         <div class="space-y-3 p-4">
-            <LinkBox hint="أرسله لجهة الاتصال (واتساب أو بريد) ليعيّن كلمة المرور ثم يدخل بالبريد. الرابط صالح 3 أيام؛ يمكنك إصدار رابط جديد في أي وقت." />
+            <LinkBox hint="أُرسل الرابط إلى بريد جهة الاتصال. إن لم يصله فانسخه وأرسله (واتساب مثلاً) ليعيّن كلمة المرور ثم يدخل. صالح 3 أيام؛ يمكنك إرسال رابط جديد في أي وقت." />
             <p v-if="error" class="field-error">{{ error }}</p>
             <table v-if="contacts.length" class="tbl">
                 <thead><tr><th>جهة الاتصال</th><th>الدخول</th><th>آخر دخول</th><th class="w-px"></th></tr></thead>
@@ -44,7 +44,7 @@ const toggle = (u) => confirm(u.is_active ? `إيقاف دخول ${u.name} إل�
                         <td>
                             <div v-if="client.can_edit" class="flex items-center justify-end gap-1">
                                 <template v-if="byContact[c.id]">
-                                    <Btn v-if="byContact[c.id].is_active" size="sm" variant="ghost" title="رابط جديد لتعيين كلمة المرور" @click="link(byContact[c.id])"><KeyRound class="size-4" /> رابط</Btn>
+                                    <Btn v-if="byContact[c.id].is_active" size="sm" variant="ghost" title="إرسال رابط جديد لتعيين كلمة المرور بالبريد" @click="link(byContact[c.id])"><KeyRound class="size-4" /> رابط</Btn>
                                     <Btn size="sm" variant="ghost" :title="byContact[c.id].is_active ? 'إيقاف الدخول' : 'إعادة التفعيل'" @click="toggle(byContact[c.id])"><Power class="size-4" /></Btn>
                                 </template>
                                 <template v-else>

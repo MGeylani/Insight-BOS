@@ -131,9 +131,10 @@ class Access
     }
 
     /**
-     * Invite a guest (or reuse the guest with that email) and share with them.
+     * Invite a guest (or reuse the guest with that email) and share with them. The set-password link is emailed
+     * (and returned, to copy by hand if the mail does not arrive).
      *
-     * @return array{user: User, link: string}
+     * @return array{user: User, link: string, mailed: bool}
      */
     public static function invite(User $by, string $name, string $email, string $type, int $id, string $level): array
     {
@@ -154,11 +155,12 @@ class Access
         });
         $user->syncPermissions(self::GUEST_PERMISSIONS);
         self::grant($by, $user, $type, $id, $level);
+        $r = \App\Services\Mail\AccountMail::invite($user, 'guest', $by, self::target($type, $id)->name);
 
-        return ['user' => $user, 'link' => self::passwordLink($user)];
+        return ['user' => $user, 'link' => $r['link'], 'mailed' => $r['mail'] !== null];
     }
 
-    /** A link to set a password (shared with the guest by the agency: the same as "forgot password"). */
+    /** A link to set a password (emailed by AccountMail; the same as "forgot password"). */
     public static function passwordLink(User $user): string
     {
         return route('password.reset', ['token' => Password::broker()->createToken($user), 'email' => $user->email]);

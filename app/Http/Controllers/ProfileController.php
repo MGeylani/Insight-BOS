@@ -13,8 +13,18 @@ class ProfileController extends Controller
 {
     public function edit(Request $request): Response
     {
+        $user = $request->user();
+
         return Inertia::render('profile/Edit', [
-            'user' => $request->user()->only('name', 'email', 'phone'),
+            'user' => $user->only('name', 'email', 'phone'),
+            // Portal accounts get their client emails only; no notification preferences.
+            'notify' => $user->isPortal() ? null : [
+                'prefs' => \App\Services\Mail\NotificationPrefs::of($user),
+                'groups' => \App\Services\Mail\NotificationPrefs::groups(),
+                'channels' => config('notify.channels'),
+                'digest_at' => config('notify.digest_at'),
+                'live' => \App\Services\Mail\MailSettings::live(),
+            ],
         ]);
     }
 
@@ -27,6 +37,19 @@ class ProfileController extends Controller
         $request->user()->update($data);
 
         return back()->with('success', 'تم حفظ بياناتك.');
+    }
+
+    /** Where each notification group reaches this person: in-app only, email now, or the daily digest. */
+    public function notifications(Request $request): RedirectResponse
+    {
+        abort_if($request->user()->isPortal(), 403);
+        $data = $request->validate([
+            'prefs' => ['required', 'array'],
+            'prefs.*' => ['string', \Illuminate\Validation\Rule::in(array_keys(config('notify.channels')))],
+        ]);
+        \App\Services\Mail\NotificationPrefs::save($request->user(), $data['prefs']);
+
+        return back()->with('success', 'حُفظت تفضيلات الإشعار.');
     }
 
     /** The folded/open sidebar is remembered on the account. */

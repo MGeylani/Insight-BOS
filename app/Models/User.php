@@ -41,7 +41,15 @@ class User extends Authenticatable
             'sidebar_collapsed' => 'boolean',
             'capacity_hours' => 'float',
             'work_days' => 'array',
+            'notify_prefs' => 'array',
+            'digest_sent_at' => 'datetime',
         ];
+    }
+
+    /** «Forgot password»: the branded email through the outbox (no queue worker on the hosting). */
+    public function sendPasswordResetNotification($token): void
+    {
+        \App\Services\Mail\AccountMail::reset($this, $token);
     }
 
     /** Client portal account: a guest tied to one client (and one of its contacts). */

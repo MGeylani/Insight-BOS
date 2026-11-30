@@ -31,7 +31,7 @@ class AccessController extends Controller
         return response()->json(Access::payload($type, $id));
     }
 
-    /** Invite a guest by email: returns a link to set their password, to send them. */
+    /** Invite a guest by email: the set-password link is emailed, and returned as a fallback to copy. */
     public function invite(Request $request): JsonResponse
     {
         [$type, $id] = $this->place($request);
@@ -41,15 +41,16 @@ class AccessController extends Controller
         ]);
         $r = Access::invite($request->user(), $data['name'], $data['email'], $type, $id, $data['level']);
 
-        return response()->json([...Access::payload($type, $id), 'link' => $r['link'], 'invited' => $r['user']->only('id', 'name', 'email')]);
+        return response()->json([...Access::payload($type, $id), 'link' => $r['link'], 'mailed' => $r['mailed'], 'invited' => $r['user']->only('id', 'name', 'email')]);
     }
 
-    /** A fresh set-password link for a guest (when the first one expired or was lost). */
+    /** A fresh set-password link for a guest (when the first one expired or was lost), emailed and returned. */
     public function link(Request $request, User $user): JsonResponse
     {
         abort_unless($user->is_guest && AccessGrant::where('user_id', $user->id)->get()->contains(fn ($g) => Access::canShare($request->user(), $g->scope_type, $g->scope_id)), 403);
+        $r = \App\Services\Mail\AccountMail::invite($user, 'guest', $request->user());
 
-        return response()->json(['link' => Access::passwordLink($user)]);
+        return response()->json(['link' => $r['link'], 'mailed' => $r['mail'] !== null]);
     }
 
     public function update(Request $request, AccessGrant $grant): JsonResponse

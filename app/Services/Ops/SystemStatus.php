@@ -72,9 +72,13 @@ class SystemStatus
         if ($production && config('app.debug')) {
             $add('bad', 'وضع التصحيح', 'APP_DEBUG=true في الإنتاج يكشف تفاصيل الأخطاء للزوار. اجعله false ثم config:cache.');
         }
-        if (config('mail.default') === 'log') {
-            $add('warn', 'البريد الصادر', 'MAIL_MAILER=log: لا بريد صادر. روابط كلمات المرور ودعوات البوابة تُنسخ يدوياً.');
-        }
+        $mail = \App\Services\Mail\Outbox::report();
+        $stuck = $mail['oldest_pending'] && Carbon::parse($mail['oldest_pending'])->lt(now()->subMinutes(10));
+        $add(! \App\Services\Mail\MailSettings::live() ? 'warn' : ($mail['failed_24h'] ? 'bad' : ($stuck || $mail['failed'] ? 'warn' : 'ok')), 'البريد الصادر',
+            ! \App\Services\Mail\MailSettings::live() ? 'غير مفعّل: الرسائل تُسجَّل ولا تخرج. فعّله من «الإعدادات ← البريد الصادر». الروابط تُنسخ يدوياً حتى ذلك.'
+                : "أُرسل {$mail['sent_24h']} في آخر 24 ساعة، بالانتظار {$mail['pending']}، فشل {$mail['failed']}."
+                    .($stuck ? ' رسائل تنتظر أكثر من 10 دقائق: تحقق من الـ Scheduler أو إعداد SMTP.' : '')
+                    .($mail['failed'] ? ' أعد إرسال الفاشل من القائمة أدناه بعد إصلاح السبب.' : ''));
         if ((string) env('ADMIN_PASSWORD', '') !== '') {
             $add('warn', 'كلمة مرور المدير في .env', 'احذف ADMIN_PASSWORD من ملف .env بعد أول دخول.');
         }
@@ -97,10 +101,11 @@ class SystemStatus
                 'database' => DB::connection()->getDriverName().' '.self::dbVersion(),
                 'timezone' => config('app.timezone'), 'now' => now()->toIso8601String(),
                 'disk_free_mb' => $free !== false ? (int) round($free / 1048576) : null,
-                'mailer' => config('mail.default'),
+                'mailer' => \App\Services\Mail\MailSettings::smtp()['enabled'] ? 'smtp: '.\App\Services\Mail\MailSettings::smtp()['host'] : config('mail.default'),
             ],
             'scheduler' => ['heartbeat' => $beatAt?->toIso8601String(), 'tasks' => $tasks],
             'attachments' => ['pending' => $pending, 'failed' => $failed],
+            'mail' => $mail,
             'backups' => BackupRecord::latest('id')->limit(15)->get()->map(fn (BackupRecord $b) => [
                 ...$b->only('id', 'name', 'size', 'status', 'provider', 'url', 'tables', 'rows', 'encrypted', 'error'), 'created_at' => $b->created_at->toIso8601String(),
             ])->all(),
