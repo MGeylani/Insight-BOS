@@ -1,6 +1,6 @@
 import {
     LayoutDashboard, ReceiptText, Users, Briefcase, ListChecks, Wallet, UserRound, Package, MessagesSquare, BarChart3,
-    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput, CalendarCheck, Megaphone, Settings, FileUp, Activity,
+    ShieldCheck, ScrollText, Building2, Coins, Tags, Hash, Cloud, KeyRound, SquareKanban, Sun, Inbox, Gauge, ClipboardCheck, FileInput, CalendarCheck, Megaphone, Settings, FileUp, Activity, LifeBuoy,
 } from '@lucide/vue';
 
 // `match` widens the active state to a whole section (a prefix, or a list of prefixes).
@@ -60,6 +60,7 @@ export const navigation = [
     {
         label: 'الإدارة',
         items: [
+            { label: 'دليل الاستخدام', href: '/help', icon: LifeBuoy },
             { label: 'التقارير', icon: BarChart3, perm: 'reports.view', soon: true },
             {
                 label: 'الإعدادات', href: '/settings', match: ['/settings', '/admin'], icon: Settings, side: true,

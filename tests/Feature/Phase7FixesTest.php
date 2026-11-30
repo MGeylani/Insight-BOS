@@ -75,7 +75,9 @@ class Phase7FixesTest extends TestCase
     public function test_reminder_to_send_the_week_on_its_last_working_day(): void
     {
         $emp = $this->userWith(['tasks.view' => 'own', 'tasks.track_time' => 'own']);
+        $idle = $this->userWith(['tasks.view' => 'own', 'tasks.track_time' => 'own']); // logged nothing this week: reminded too
         $sent = $this->userWith(['tasks.view' => 'own', 'tasks.track_time' => 'own']);
+        $noTime = $this->userWith(['tasks.view' => 'own']); // does not record time
         Carbon::setTestNow('2026-12-08 10:00');
         TimeTracking::add($emp, null, ['date' => '2026-12-07', 'minutes' => 60]);
         TimeTracking::add($sent, null, ['date' => '2026-12-07', 'minutes' => 60]);
@@ -83,9 +85,12 @@ class Phase7FixesTest extends TestCase
 
         $this->assertSame(0, Timesheets::remindToSubmit()); // Tuesday
         Carbon::setTestNow('2026-12-10 16:00'); // Thursday: last working day
-        $this->assertSame(1, Timesheets::remindToSubmit());
+        $this->assertSame(2, Timesheets::remindToSubmit());
         $this->assertSame(0, Timesheets::remindToSubmit()); // once
         $this->assertSame('timesheet.remind', $emp->notifications()->latest()->first()->data['kind']);
+        $this->assertSame('timesheet.remind', $idle->notifications()->latest()->first()->data['kind']);
+        $this->assertSame(0, $sent->notifications()->count());
+        $this->assertSame(0, $noTime->notifications()->count());
     }
 
     public function test_internal_costs_need_their_own_permission(): void

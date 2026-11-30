@@ -67,7 +67,7 @@ class SystemStatus
                     .($lastTry && $lastTry->status === 'failed' ? ' آخر محاولة فشلت.' : ''));
         $add(! $storage || $storage->status !== 'connected' ? 'warn' : 'ok', 'التخزين السحابي',
             ! $storage ? 'لا مزود مختار.' : ($storage->status === 'connected' ? 'مربوط: '.$storage->provider.'.' : 'المزود '.$storage->provider.' غير مربوط حالياً.'));
-        $add($failed > 0 ? 'warn' : 'ok', 'المرفقات', $failed || $pending ? "بانتظار الرفع $pending، وفشل رفع $failed (تُعاد المحاولة كل 10 دقائق)." : 'لا مرفقات معلّقة.');
+        $add($failed > 0 ? 'warn' : 'ok', 'المرفقات', $failed || $pending ? "بانتظار الرفع {$pending}، وفشل رفع $failed (تُعاد المحاولة كل 10 دقائق)." : 'لا مرفقات معلّقة.');
         $add($errors['count_24h'] > 0 ? 'warn' : 'ok', 'الأخطاء', $errors['count_24h'] ? "{$errors['count_24h']} خطأ في آخر 24 ساعة." : 'لا أخطاء في آخر 24 ساعة.');
         if ($production && config('app.debug')) {
             $add('bad', 'وضع التصحيح', 'APP_DEBUG=true في الإنتاج يكشف تفاصيل الأخطاء للزوار. اجعله false ثم config:cache.');

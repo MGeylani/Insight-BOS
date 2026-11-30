@@ -59,6 +59,8 @@ class HandleInertiaRequests extends Middleware
 
                 return $e ? [
                     'id' => $e->id, 'started_at' => $e->started_at->toIso8601String(),
+                    // Seconds run so far by the server's clock: the page counts on from here, whatever the computer's clock says.
+                    'elapsed' => max(0, (int) $e->started_at->diffInSeconds(now(), false)),
                     'task' => $task ? ['id' => $task->id, 'code' => $task->code(), 'title' => $task->title] : null,
                 ] : null;
             },

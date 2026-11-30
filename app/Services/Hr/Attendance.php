@@ -165,7 +165,8 @@ class Attendance
                 $day = $mine->filter(fn ($s) => $s->check_in_at->toDateString() === $date)->values();
                 $myLeaves = ($leaves[$p->id] ?? collect())->filter(fn ($l) => $l->starts_on->lte($d) && $l->ends_on->gte($d));
                 $leave = $myLeaves->first(fn ($l) => $l->type?->unit !== 'hour');
-                $permission = $myLeaves->first(fn ($l) => $l->type?->unit === 'hour');
+                $permissions = $myLeaves->filter(fn ($l) => $l->type?->unit === 'hour' && $l->start_time && $l->end_time)->sortBy('start_time')->values();
+                $permission = $permissions->first();
                 $first = $day->first()?->check_in_at;
                 $lastOut = $day->last()?->check_out_at;
                 $open = $day->contains(fn ($s) => $s->check_out_at === null);
@@ -173,11 +174,27 @@ class Attendance
                 $minutes = (int) $day->sum(fn ($s) => $s->minutes());
                 $start = Carbon::parse("$date {$sch->start_time}");
                 $end = Carbon::parse("$date {$sch->end_time}");
-                // A half day at the start of the day cancels lateness, at its end early leave; one at a set time cancels neither.
+                // Approved hourly leave excuses the time it covers: only the minutes outside it count as late or early.
+                // (Half days recorded before leave went hourly keep their meaning: start excuses lateness, end early leave.)
                 $halfAt = $leave?->half_day ? ($leave->half_part ?: 'start') : null;
-                $lateMin = $first && $workDay && $halfAt !== 'start' && $first->gt($start->copy()->addMinutes($sch->grace_minutes))
-                    ? (int) floor($start->diffInSeconds($first) / 60) : 0;
-                $earlyMin = $lastOut && ! $open && $workDay && $halfAt !== 'end' && $lastOut->lt($end) ? (int) floor($lastOut->diffInSeconds($end) / 60) : 0;
+                $windows = $permissions->map(fn ($l) => [Carbon::parse("$date {$l->start_time}"), Carbon::parse("$date {$l->end_time}")])->all();
+                $uncovered = function (Carbon $a, Carbon $b) use ($windows): int {
+                    $seconds = max(0, $a->diffInSeconds($b, false));
+                    $cursor = $a->copy();
+                    foreach ($windows as [$ws, $we]) {
+                        $s = $ws->max($cursor);
+                        $e = $we->min($b);
+                        if ($e->gt($s)) {
+                            $seconds -= $s->diffInSeconds($e);
+                            $cursor = $e->copy();
+                        }
+                    }
+
+                    return (int) floor(max(0, $seconds) / 60);
+                };
+                $lateMin = $first && $workDay && $halfAt !== 'start' && $first->gt($start) ? $uncovered($start, $first) : 0;
+                $lateMin = $lateMin > $sch->grace_minutes ? $lateMin : 0;
+                $earlyMin = $lastOut && ! $open && $workDay && $halfAt !== 'end' && $lastOut->lt($end) ? $uncovered($lastOut, $end) : 0;
                 $compensated = $compensate && $lateMin > 0 && $minutes >= $sch->dayMinutes();
                 $out[$p->id][$date] = [
                     'date' => $date,
@@ -195,7 +212,7 @@ class Attendance
                     'early_minutes' => $compensated ? 0 : $earlyMin,
                     'leave' => $leave ? ['name' => $leave->type?->name, 'color' => $leave->type?->color, 'half' => $leave->half_day, 'half_part' => $halfAt,
                         'from' => $halfAt === 'time' ? $leave->start_time : null, 'to' => $halfAt === 'time' ? $leave->end_time : null] : null,
-                    'permission' => $permission ? ['name' => $permission->type?->name, 'from' => $permission->start_time, 'to' => $permission->end_time] : null,
+                    'permission' => $permission ? ['name' => $permission->type?->name, 'from' => $permission->start_time, 'to' => $permissions->last()->end_time] : null,
                     'absent' => $workDay && ! $first && ! $leave && $d->lt(today()),
                     'sessions' => $day->map(fn ($s) => [
                         'id' => $s->id, 'in' => $s->check_in_at->format('Y-m-d\TH:i'), 'out' => $s->check_out_at?->format('Y-m-d\TH:i'),

@@ -81,7 +81,7 @@ class Leaves
         })->all();
     }
 
-    /** @param array{leave_type_id: int, starts_on: string, ends_on?: ?string, half_day?: bool, start_time?: ?string, end_time?: ?string, reason?: ?string} $data */
+    /** @param array{leave_type_id: int, starts_on: string, ends_on?: ?string, start_time?: ?string, end_time?: ?string, reason?: ?string} $data */
     public static function request(User $user, array $data, User $by): LeaveRequest
     {
         if (! $user->keepsHours()) {
@@ -93,12 +93,8 @@ class Leaves
             return self::requestHours($user, $type, $from, $data, $by);
         }
         $to = Carbon::parse($data['ends_on'] ?? $data['starts_on']);
-        $half = (bool) ($data['half_day'] ?? false);
         if ($to->lt($from)) {
             throw ValidationException::withMessages(['ends_on' => 'تاريخ النهاية قبل البداية.']);
-        }
-        if ($half && ! $from->equalTo($to)) {
-            throw ValidationException::withMessages(['half_day' => 'نصف اليوم لطلب يوم واحد فقط.']);
         }
         if ($from->year !== $to->year) {
             throw ValidationException::withMessages(['ends_on' => 'قسّم الإجازة التي تعبر نهاية السنة إلى طلبين.']);
@@ -106,16 +102,12 @@ class Leaves
         if ($type->period === 'monthly' && $from->format('Y-m') !== $to->format('Y-m')) {
             throw ValidationException::withMessages(['ends_on' => "رصيد «{$type->name}» شهري؛ قسّم الطلب على الأشهر."]);
         }
-        // Where the half day sits: start of the day, its end, or a set time.
-        $part = $half ? (in_array($data['half_part'] ?? null, ['start', 'end', 'time'], true) ? $data['half_part'] : 'start') : null;
-        if ($part === 'time' && (empty($data['start_time']) || empty($data['end_time']) || $data['end_time'] <= $data['start_time'])) {
-            throw ValidationException::withMessages(['start_time' => 'حدّد وقت بداية ونهاية نصف اليوم.']);
-        }
+        // Day leave is whole days. Part of a day is an hourly leave type (its balance is in hours).
         $days = self::workingDays($user, $from, $to);
         if ($days === 0) {
             throw ValidationException::withMessages(['starts_on' => 'لا أيام عمل في هذه الفترة.']);
         }
-        $days = $half ? 0.5 : (float) $days;
+        $days = (float) $days;
         $overlap = LeaveRequest::where('user_id', $user->id)->whereIn('status', ['pending', 'approved'])
             ->whereDate('starts_on', '<=', $to)->whereDate('ends_on', '>=', $from)->exists();
         if ($overlap) {
@@ -127,9 +119,7 @@ class Leaves
         }
 
         $r = LeaveRequest::create([
-            'user_id' => $user->id, 'leave_type_id' => $type->id, 'starts_on' => $from, 'ends_on' => $to, 'half_day' => $half, 'half_part' => $part,
-            'start_time' => $part === 'time' ? $data['start_time'] : null, 'end_time' => $part === 'time' ? $data['end_time'] : null,
-            'days' => $days, 'reason' => $data['reason'] ?? null, 'status' => 'pending', 'created_by' => $by->id,
+            'user_id' => $user->id, 'leave_type_id' => $type->id, 'starts_on' => $from, 'ends_on' => $to, 'days' => $days, 'reason' => $data['reason'] ?? null, 'status' => 'pending', 'created_by' => $by->id,
         ]);
         ActivityLogger::log('hr.leave_requested', $user, "طلب {$type->name} ({$days} يوم) من {$from->toDateString()}");
         self::notify(self::approvers($r), $r, 'hr.leave_requested', "طلب إجازة من {$user->name}: {$type->name} ({$days} يوم)", '/hr/leaves');
@@ -164,7 +154,7 @@ class Leaves
             'days' => 0, 'minutes' => $minutes, 'reason' => $data['reason'] ?? null, 'status' => 'pending', 'created_by' => $by->id,
         ]);
         ActivityLogger::log('hr.leave_requested', $user, "طلب {$type->name} يوم {$day->toDateString()} من $st إلى $et");
-        self::notify(self::approvers($r), $r, 'hr.leave_requested', "طلب {$type->name} من {$user->name}: {$day->toDateString()} ($st–$et)", '/hr/leaves');
+        self::notify(self::approvers($r), $r, 'hr.leave_requested', "طلب {$type->name} من {$user->name}: {$day->toDateString()} ({$st}–{$et})", '/hr/leaves');
 
         return $r;
     }

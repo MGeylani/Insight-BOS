@@ -81,8 +81,6 @@ class SelfServiceController extends Controller
             'leave_type_id' => ['required', 'exists:leave_types,id'],
             'starts_on' => ['required', 'date'],
             'ends_on' => ['nullable', 'date'],
-            'half_day' => ['boolean'],
-            'half_part' => ['nullable', 'in:start,end,time'],
             'start_time' => ['nullable', 'date_format:H:i'],
             'end_time' => ['nullable', 'date_format:H:i'],
             'reason' => ['nullable', 'string', 'max:1000'],
