@@ -126,6 +126,8 @@ Route::middleware('auth')->group(function () {
         Route::post('requests', 'storeRequest')->middleware('throttle:20,1')->name('requests.store');
         Route::get('files', 'files')->name('files');
         Route::get('files/{attachment}', 'file')->name('file');
+        Route::get('reports', 'reports')->name('reports');
+        Route::get('reports/{month}', 'report')->where('month', '\\d{4}-\\d{2}')->name('report');
     });
 
     // Verifying a signed financial document (the QR code on its PDF). Scoped to the people it concerns, in the controller.
@@ -196,6 +198,7 @@ Route::middleware('auth')->group(function () {
             Route::get('leads/{lead}', [LeadController::class, 'show'])->name('leads.show');
             Route::get('clients', [ClientController::class, 'index'])->name('clients.index');
             Route::get('clients/{client}', [ClientController::class, 'show'])->name('clients.show');
+            Route::get('clients/{client}/monthly-report/{month}', [ClientController::class, 'monthlyReport'])->where('month', '\\d{4}-\\d{2}')->name('clients.monthly_report');
             Route::get('opportunities', [OpportunityController::class, 'index'])->name('opportunities.index');
             Route::get('opportunities/{opportunity}', [OpportunityController::class, 'show'])->name('opportunities.show');
             Route::get('activities', [ActivityController::class, 'index'])->name('activities.index');

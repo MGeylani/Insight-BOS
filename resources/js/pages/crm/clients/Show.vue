@@ -28,6 +28,7 @@ const props = defineProps({
     client: Object, contacts: Array, opportunities: Array, leads: Array, activities: Array, stats: Object, duplicates: Array, quotes: Array, quoteStatuses: Object, contracts: Array, contractStatuses: Object, projects: Array, projectStatuses: Object, files: Object,
     invoices: { type: Array, default: () => [] }, invoiceStatuses: { type: Object, default: () => ({}) },
     portalUsers: { type: Array, default: () => [] },
+    monthlyReports: { type: Array, default: () => [] },
     sources: Object, leadStages: Object, ratings: Object, oppStages: Array, lostReasons: Object,
     activityTypes: Object, clientTypes: Object, users: Array, currencies: Array,
 });
@@ -152,7 +153,14 @@ const tabs = computed(() => [
             </table>
             <p v-else class="px-5 py-8 text-center text-sm text-slate-400">لا توجد جهات اتصال.</p>
         </div>
-        <PortalAccessCard v-if="!client.is_internal" :client="client" :contacts="contacts" :portal-users="portalUsers" /></div>
+        <PortalAccessCard v-if="!client.is_internal" :client="client" :contacts="contacts" :portal-users="portalUsers" />
+        <div v-if="!client.is_internal && monthlyReports.length" class="card mt-6 p-5">
+            <h3 class="font-semibold text-navy">التقارير الشهرية للعميل</h3>
+            <p class="mb-3 text-xs text-slate-500">كما يراها العميل في البوابة (وتصله بالبريد أول كل شهر إن كان التقرير الشهري مفعّلاً في «البريد الصادر»).</p>
+            <div class="flex flex-wrap gap-2">
+                <a v-for="m in monthlyReports" :key="m.month" :href="`/crm/clients/${client.id}/monthly-report/${m.month}`" target="_blank" rel="noopener" class="rounded-full bg-slate-50 px-3 py-1 text-sm text-slate-700 ring-1 ring-slate-200 hover:text-brand">{{ m.label }}</a>
+            </div>
+        </div></div>
 
         <div v-else-if="tab === 'opportunities'" class="card overflow-hidden">
             <table v-if="opportunities.length" class="tbl">

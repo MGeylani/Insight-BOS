@@ -117,5 +117,7 @@ return [
         'deliverables_every_days' => 3,
         'invoices' => false,
         'invoice_days' => [3, 14, 30],
+        // The monthly report (phase 10) on the 1st, with the PDF: off until the admin turns it on.
+        'monthly_report' => false,
     ],
 ];

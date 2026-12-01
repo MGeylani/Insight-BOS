@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Finance\InvoicePdf;
 use App\Services\Portal\Deliverables;
 use App\Services\Portal\Portal;
+use App\Services\Reports\ClientMonthlyReport;
 use App\Services\Storage\Attachments;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -174,6 +175,29 @@ class PortalController extends Controller
         $task = Portal::submitRequest($request->user(), $data, (array) $request->file('files', []));
 
         return back()->with('success', "وصل طلبك ({$task->code()})، وسيتواصل معك فريقنا قريباً.");
+    }
+
+    /** «التقارير الشهرية»: the finished months, each as a PDF. */
+    public function reports(Request $request): Response
+    {
+        $client = $this->client($request);
+
+        return Inertia::render('portal/Reports', [
+            ...$this->base($client, 'reports'),
+            'months' => ClientMonthlyReport::months($client),
+        ]);
+    }
+
+    public function report(Request $request, string $month): HttpResponse
+    {
+        $client = $this->client($request);
+        abort_unless(ClientMonthlyReport::validMonth($month), 404);
+
+        return response(ClientMonthlyReport::pdf($client, $month), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => ($request->boolean('download') ? 'attachment' : 'inline')."; filename=\"report-$month.pdf\"; filename*=UTF-8''".rawurlencode(ClientMonthlyReport::filename($client, $month)),
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function files(Request $request): Response

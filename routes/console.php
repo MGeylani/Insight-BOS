@@ -201,3 +201,17 @@ Artisan::command('mail:prune', function () {
 })->purpose('Delete old sent and failed emails from the outbox log');
 
 \Illuminate\Support\Facades\Schedule::command('mail:prune')->dailyAt('03:10')->withoutOverlapping();
+
+// Reports (phase 10): last week in numbers to the chosen managers, on the first day of the working week.
+Artisan::command('reports:weekly {--force : Send now, whatever the day (and again this week)}', function () {
+    $this->info('Queued '.\App\Services\Reports\WeeklyReport::send((bool) $this->option('force')).' weekly report(s).');
+})->purpose('Email the weekly management report');
+
+\Illuminate\Support\Facades\Schedule::command('reports:weekly')->dailyAt('08:15')->withoutOverlapping();
+
+// Reports: last month's report to each client, with the PDF, on the 1st (when switched on in «البريد الصادر»).
+Artisan::command('reports:client-monthly {month? : YYYY-MM (default: last month)} {--force : Send now, whatever the day and the switch}', function () {
+    $this->info('Queued '.\App\Services\Reports\ClientMonthlyReport::sendAll($this->argument('month'), (bool) $this->option('force')).' monthly report(s).');
+})->purpose('Email clients their monthly report');
+
+\Illuminate\Support\Facades\Schedule::command('reports:client-monthly')->dailyAt('09:30')->withoutOverlapping();

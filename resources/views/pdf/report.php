@@ -39,7 +39,7 @@ $cards = array_chunk($res['summary'], 3);
         <td width="55%" style="text-align: left;">
             <div class="doc-title"><?= e($d['title']) ?></div>
             <?php if ($d['subtitle']) { ?><div style="color: #0082F6; font-weight: bold;"><?= e($d['subtitle']) ?></div><?php } ?>
-            <?php foreach ($d['describe'] as $line) { ?><div class="muted"><?= e($line) ?></div><?php } ?>
+            <?php foreach ($d['describe'] as $line) { ?><div class="muted"><?= e(preg_replace('/(?<=\d)-(?=\d)/', '/', $line)) ?></div><?php } ?>
         </td>
     </tr>
 </table>

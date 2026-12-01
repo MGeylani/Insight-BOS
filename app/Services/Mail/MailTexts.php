@@ -170,6 +170,19 @@ class MailTexts
                 ],
                 'button' => ['label' => 'المراجعة في بوابة العملاء', 'url' => $url.'/portal/deliverables'],
             ],
+            'client.monthly_report' => [
+                'items' => [['title' => 'المشاريع', 'meta' => '3 مشروع خلال الشهر'], ['title' => 'التسليمات', 'meta' => 'أُرسل 8 · اعتُمد 6'], ['title' => 'مراحل أُنجزت', 'meta' => '2']],
+                'button' => ['label' => 'التقارير في بوابة العملاء', 'url' => $url.'/portal/reports'], 'after' => ['التقرير مرفق بصيغة PDF.'], 'signature' => self::company(),
+            ],
+            'report.weekly' => [
+                'items' => [
+                    ['title' => 'صحة المشاريع', 'meta' => 'مفتوحة 7 · على المسار 4 · بحاجة لانتباه 2 · متأخرة 1 — معرض STK Fuarı', 'url' => $url.'/reports/projects'],
+                    ['title' => 'المهام', 'meta' => 'أُنجزت 46 · في الموعد 82% · أُنشئت 51 · متأخرة الآن 5', 'url' => $url.'/reports/tasks'],
+                    ['title' => 'استغلال الفريق', 'meta' => 'الاستغلال 74% · المسجَّل 212 ساعة · على مشاريع العملاء 88%', 'url' => $url.'/reports/utilization'],
+                ],
+                'button' => ['label' => 'كل التقارير', 'url' => $url.'/reports'],
+                'footer' => 'يصلك هذا التقرير كل أسبوع حسب «البريد الصادر ← التقارير المجدولة».',
+            ],
             'client.invoice_overdue' => ['button' => ['label' => 'الفواتير في بوابة العملاء', 'url' => $url.'/portal/invoices'], 'signature' => $by],
             'notify.instant' => ['button' => ['label' => 'فتح في Insight BOS', 'url' => $url.'/tasks/1'], 'footer' => 'تصلك هذه الرسالة حسب تفضيلات الإشعار في ملفك الشخصي.'],
             'notify.digest' => [
