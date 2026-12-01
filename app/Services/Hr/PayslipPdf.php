@@ -6,7 +6,7 @@ use App\Models\PayrollLine;
 use App\Services\Pdf\PdfRenderer;
 use App\Services\Sales\QuotePdf;
 
-/** One person's payslip for a month as a branded PDF (self-service, the run page and the payslip email). */
+/** Payslips as a branded PDF, printed by finance and signed by the employee on receipt (never shown to staff). */
 class PayslipPdf
 {
     public const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -18,6 +18,11 @@ class PayslipPdf
         return self::MONTHS[$p->month - 1].' '.$p->year;
     }
 
+    public static function runFilename(\App\Models\PayrollRun $run): string
+    {
+        return "قسائم-رواتب-{$run->month()}.pdf";
+    }
+
     public static function filename(PayrollLine $line): string
     {
         $name = preg_replace('/[\\\\\/:*?"<>|]+/u', '-', (string) $line->user?->name);
@@ -25,24 +30,10 @@ class PayslipPdf
         return "قسيمة-راتب-{$line->run->month()}-$name.pdf";
     }
 
-    /** The bank account or wallet with only its last 4 characters shown (a payslip gets forwarded and printed). */
-    public static function mask(?string $payout): ?string
-    {
-        if (! $payout) {
-            return null;
-        }
-
-        return preg_replace_callback('/[A-Za-z0-9][A-Za-z0-9 \-]{5,}[A-Za-z0-9]/u', function ($m) {
-            $plain = preg_replace('/[\s\-]/', '', $m[0]);
-
-            return strlen($plain) <= 4 ? $m[0] : 'رقم ينتهي بـ '.substr($plain, -4);
-        }, $payout);
-    }
-
     /** @return array<string, mixed> what the view needs */
     public static function data(PayrollLine $line): array
     {
-        $line->loadMissing('items', 'run', 'user:id,name,email', 'employee', 'department:id,name');
+        $line->loadMissing('items', 'run', 'user:id,name,email', 'employee', 'department:id,name', 'deliverer:id,name');
         $run = $line->run;
         $row = fn ($i) => ['label' => $i->label, 'amount' => (float) $i->amount, 'detail' => self::detail($i, $line)];
 
@@ -51,15 +42,16 @@ class PayslipPdf
             'company' => QuotePdf::company()['name'],
             'month' => self::monthName($line),
             'ym' => $run->month(),
-            'paid' => $run->status === 'paid',
-            'status' => config("payroll.statuses.{$run->status}"),
-            'pay_date' => ($run->paid_on ?? $run->pay_date)?->toDateString(),
+            'delivered' => $line->isDelivered(),
+            'delivered_on' => $line->delivered_on?->toDateString(),
+            'delivered_by' => $line->deliverer?->name,
+            'pay_date' => $run->pay_date?->toDateString(),
             'name' => $line->user?->name,
             'number' => $line->employee?->employee_no,
             'job' => $line->job_title,
             'department' => $line->department?->name,
             'method' => config("payroll.payment_methods.{$line->payment_method}"),
-            'payout' => $line->payment_method === 'transfer' ? self::mask($line->payout) : null,
+            'payout' => $line->payment_method === 'transfer' ? $line->payout : null,
             'earnings' => $line->items->where('direction', 'earning')->where('amount', '>', 0)->map($row)->values()->all(),
             'deductions' => $line->items->where('direction', 'deduction')->where('amount', '>', 0)->map($row)->values()->all(),
             'total_earnings' => $line->earnings(),
@@ -91,14 +83,16 @@ class PayslipPdf
         };
     }
 
-    public static function render(PayrollLine $line): string
+    /** One payslip, or a whole run (one page each, to print and have signed). @param iterable<PayrollLine>|PayrollLine $lines */
+    public static function render(iterable|PayrollLine $lines): string
     {
-        $d = self::data($line);
+        $slips = collect($lines instanceof PayrollLine ? [$lines] : $lines)->map(fn (PayrollLine $l) => self::data($l))->values()->all();
         $co = QuotePdf::company();
-        $html = view('pdf.payslip', ['d' => $d])->render();
+        $html = view('pdf.payslip', ['slips' => $slips])->render();
+        $first = $slips[0];
 
         return (new PdfRenderer)->render($html, [
-            'title' => "قسيمة راتب {$d['month']} — {$d['name']}",
+            'title' => count($slips) === 1 ? "قسيمة راتب {$first['month']} — {$first['name']}" : "قسائم رواتب {$first['month']}",
             'author' => $co['name'],
             'footer' => PdfRenderer::footer(implode(' · ', array_filter([$co['name'], $co['website'], $co['email'], $co['phone']]))),
         ]);

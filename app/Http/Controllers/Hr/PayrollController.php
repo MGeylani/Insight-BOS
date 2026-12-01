@@ -62,7 +62,7 @@ class PayrollController extends Controller
     public function show(Request $request, string $month): Response
     {
         $period = Payroll::period($month);
-        $run = PayrollRun::with(['lines.items', 'lines.user:id,name', 'lines.department:id,name', 'lines.account:id,name,currency',
+        $run = PayrollRun::with(['lines.items', 'lines.user:id,name', 'lines.department:id,name', 'lines.account:id,name,currency', 'lines.deliverer:id,name', 'lines.expense:id,number',
             'creator:id,name', 'submitter:id,name', 'approver:id,name', 'payer:id,name', 'expenses.account:id,name'])
             ->whereDate('period', $period)->firstOrFail();
         $lines = $run->lines->sortBy(fn (PayrollLine $l) => $l->user?->name)->values();
@@ -78,6 +78,7 @@ class PayrollController extends Controller
                     $run->paid_at ? ['label' => 'صرفه', 'by' => $run->payer?->name, 'at' => $run->paid_at->toIso8601String()] : null,
                 ])),
                 'totals' => Payroll::totals($run),
+                'delivery' => Payroll::delivery($run),
                 'expenses' => $run->expenses->where('status', 'approved')->values()->map(fn ($e) => [
                     'id' => $e->id, 'number' => $e->number, 'amount' => (float) $e->amount, 'currency' => $e->currency, 'account' => $e->account?->name,
                 ]),
@@ -122,27 +123,6 @@ class PayrollController extends Controller
         Payroll::reopen($run, $request->user(), $data['note']);
 
         return back()->with('success', 'أُعيد الكشف إلى مسودة.');
-    }
-
-    public function pay(Request $request, PayrollRun $run): RedirectResponse
-    {
-        $data = $request->validate([
-            'date' => ['required', 'date'],
-            'lines' => ['array'],
-            'lines.*.payment_method' => ['nullable', Rule::in(array_keys(config('payroll.payment_methods')))],
-            'lines.*.account_id' => ['nullable', 'integer'],
-        ]);
-        Payroll::pay($run, $request->user(), $data['date'], $data['lines'] ?? []);
-
-        return back()->with('success', 'صُرفت الرواتب وسُجّل المصروف في المالية.');
-    }
-
-    public function unpay(Request $request, PayrollRun $run): RedirectResponse
-    {
-        $data = $request->validate(['note' => ['required', 'string', 'max:500']]);
-        Payroll::unpay($run, $request->user(), $data['note']);
-
-        return back()->with('success', 'أُلغي الصرف وعاد الكشف معتمداً.');
     }
 
     public function destroy(PayrollRun $run): RedirectResponse
@@ -206,7 +186,7 @@ class PayrollController extends Controller
     public function settings(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'deduct_absence' => ['boolean'], 'deduct_unpaid_leave' => ['boolean'], 'deduct_lateness' => ['boolean'], 'advance_requests' => ['boolean'], 'email_payslips' => ['boolean'],
+            'deduct_absence' => ['boolean'], 'deduct_unpaid_leave' => ['boolean'], 'deduct_lateness' => ['boolean'], 'advance_requests' => ['boolean'],
             'cash_account_id' => ['nullable', Rule::exists('accounts', 'id')->whereNull('deleted_at')],
             'transfer_account_id' => ['nullable', Rule::exists('accounts', 'id')->whereNull('deleted_at')],
             'expense_category_id' => ['nullable', 'exists:expense_categories,id'],
@@ -216,37 +196,59 @@ class PayrollController extends Controller
         return back()->with('success', 'حُفظت إعدادات الرواتب.');
     }
 
-    // ── Payslips ─────────────────────────────────────────────────────
+    // ── Handover and payslips ────────────────────────────────────────
 
-    /** Any line's payslip for payroll staff (marked «غير نهائي» until the run is paid). */
-    public function payslip(Request $request, PayrollLine $line): HttpResponse
+    /** Hand one salary over with its proof (signed payslip or transfer receipt). */
+    public function deliver(Request $request, PayrollLine $line): RedirectResponse
     {
-        abort_unless(Payslips::canSee($request->user(), $line), 403);
+        $data = $request->validate([
+            'date' => ['required', 'date'],
+            'payment_method' => ['required', Rule::in(array_keys(config('payroll.payment_methods')))],
+            'account_id' => ['required', 'integer'],
+            'note' => ['nullable', 'string', 'max:255'],
+            'proof' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,heic,pdf', 'max:20480'],
+        ], ['proof.required' => 'ارفع صورة القسيمة الموقّعة أو إيصال التحويل.']);
+        Payroll::deliver($line, $request->user(), $data, $request->file('proof'));
 
-        return self::pdfResponse($request, $line);
+        return back()->with('success', "سُلِّم راتب {$line->user?->name}.");
     }
 
-    public static function pdfResponse(Request $request, PayrollLine $line): HttpResponse
+    public function undeliver(Request $request, PayrollLine $line): RedirectResponse
     {
-        $name = PayslipPdf::filename($line);
+        $data = $request->validate(['note' => ['required', 'string', 'max:500']]);
+        Payroll::undeliver($line, $request->user(), $data['note']);
+
+        return back()->with('success', 'أُلغي التسليم وأُلغي مصروفه.');
+    }
+
+    /** One payslip to print (approved runs, payroll.pay). */
+    public function payslip(Request $request, PayrollLine $line): HttpResponse
+    {
+        abort_unless(Payslips::canPrint($request->user(), $line->run), 403);
+
+        return self::pdfResponse($request, PayslipPdf::render($line), PayslipPdf::filename($line));
+    }
+
+    /** Every payslip of the run in one file, a page each. */
+    public function payslips(Request $request, PayrollRun $run): HttpResponse
+    {
+        abort_unless(Payslips::canPrint($request->user(), $run), 403);
+        $lines = $run->lines()->with('user:id,name')->get()->sortBy(fn (PayrollLine $l) => $l->user?->name)->values();
+        abort_if($lines->isEmpty(), 404);
+        ActivityLogger::log('payroll.payslips_printed', $run, "طباعة قسائم {$run->label()}");
+
+        return self::pdfResponse($request, PayslipPdf::render($lines), PayslipPdf::runFilename($run));
+    }
+
+    private static function pdfResponse(Request $request, string $pdf, string $name): HttpResponse
+    {
         $disposition = $request->boolean('download') ? 'attachment' : 'inline';
 
-        return response(PayslipPdf::render($line), 200, [
+        return response($pdf, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => $disposition."; filename=\"payslip.pdf\"; filename*=UTF-8''".rawurlencode($name),
             'Cache-Control' => 'private, no-store',
         ]);
-    }
-
-    /** Email the payslips of a paid run: everyone, or one person (user_id). */
-    public function sendPayslips(Request $request, PayrollRun $run): RedirectResponse
-    {
-        $user = $request->user();
-        abort_unless($user->hasPermission('payroll.prepare') || $user->hasPermission('payroll.pay'), 403);
-        $data = $request->validate(['user_id' => ['nullable', 'integer']]);
-        $n = Payslips::send($run, $data['user_id'] ?? null, $user);
-
-        return back()->with($n ? 'success' : 'error', $n ? ($n === 1 ? 'أُرسلت القسيمة بالبريد.' : "أُرسلت $n قسائم بالبريد.") : 'لم تُرسل أي قسيمة: لا بريد لدى الموظف أو حسابه موقوف.');
     }
 
     // ── Cost report ──────────────────────────────────────────────────
@@ -345,7 +347,8 @@ class PayrollController extends Controller
                 'suggested' => $i->suggested !== null ? (float) $i->suggested : null,
             ])->values(),
             'earnings' => $l->earnings(), 'deductions' => $l->deductions(), 'net' => $l->net(),
-            'payslip_sent_at' => $l->payslip_sent_at?->toIso8601String(),
+            'delivered_on' => $l->delivered_on?->toDateString(), 'delivered_by' => $l->deliverer?->name,
+            'expense' => $l->expense ? ['id' => $l->expense->id, 'number' => $l->expense->number] : null,
         ];
     }
 
@@ -356,6 +359,7 @@ class PayrollController extends Controller
             'prepare' => $u->hasPermission('payroll.prepare'),
             'approve' => $u->hasPermission('payroll.approve'),
             'pay' => $u->hasPermission('payroll.pay'),
+            'print' => $u->hasPermission('payroll.pay'),
             'settings' => $u->hasPermission('payroll.approve'),
         ];
     }

@@ -198,7 +198,7 @@ class PayrollTest extends TestCase
         $this->assertSame(146.67, (float) $absence->amount);
     }
 
-    public function test_submit_approve_pay_books_one_expense_and_recovers_the_advance(): void
+    public function test_submit_approve_hand_over_books_the_expense_and_recovers_the_advance(): void
     {
         $this->attend($this->ali);
         Payables::giveAdvance(['user_id' => $this->ali->id, 'kind' => 'salary_advance', 'account_id' => $this->bank->id, 'date' => '2026-10-20', 'amount' => 300], $this->fin->id);
@@ -226,8 +226,18 @@ class PayrollTest extends TestCase
         $this->actingAs($this->gm)->post("/hr/payroll/{$run->id}/approve")->assertSessionHasNoErrors();
         $this->assertTrue($this->fin->notifications()->where('data->kind', 'payroll.approved')->exists());
 
-        $this->actingAs($this->fin)->post("/hr/payroll/{$run->id}/pay", ['date' => '2026-12-03'])->assertSessionHasErrors('date'); // future
-        $this->actingAs($this->fin)->post("/hr/payroll/{$run->id}/pay", ['date' => '2026-12-01', 'lines' => [$l->id => ['payment_method' => 'cash', 'account_id' => $cash->id]]])
+        // Handover (one person here): cash from the till, proof uploaded to the connected storage.
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Facades\Http::fake(fn ($r) => match ($r->method()) {
+            'PROPFIND' => \Illuminate\Support\Facades\Http::response('<multistatus/>', 207), 'HEAD' => \Illuminate\Support\Facades\Http::response('', 404),
+            default => \Illuminate\Support\Facades\Http::response('', 201),
+        });
+        \App\Models\StorageConnection::create(['provider' => 'wd_mycloud', 'status' => 'connected', 'is_active' => true, 'root_folder_name' => 'Insight BOS', 'max_upload_mb' => 20,
+            'credentials' => ['base_url' => 'https://nas.test/dav', 'username' => 'bos', 'password' => 'p']]);
+        $proof = fn () => \Illuminate\Http\UploadedFile::fake()->image('signed.jpg');
+        $this->actingAs($this->fin)->post("/hr/payroll/lines/{$l->id}/deliver", ['date' => '2026-12-03', 'payment_method' => 'cash', 'account_id' => $cash->id, 'proof' => $proof()])
+            ->assertSessionHasErrors('date'); // future
+        $this->actingAs($this->fin)->post("/hr/payroll/lines/{$l->id}/deliver", ['date' => '2026-12-01', 'payment_method' => 'cash', 'account_id' => $cash->id, 'proof' => $proof()])
             ->assertSessionHasNoErrors();
         $run->refresh();
         $this->assertSame(['paid', '2026-12-01'], [$run->status, $run->paid_on->toDateString()]);
@@ -240,8 +250,8 @@ class PayrollTest extends TestCase
         $this->assertSame(0.0, $adv->balance());
         $this->assertNull(AdvanceReturn::first()->account_id); // deducted, not cash back
 
-        // Undo a payment entered by mistake.
-        $this->actingAs($this->fin)->post("/hr/payroll/{$run->id}/unpay", ['note' => 'تاريخ خاطئ'])->assertSessionHasNoErrors();
+        // Undo a handover entered by mistake.
+        $this->actingAs($this->fin)->post("/hr/payroll/lines/{$l->id}/undeliver", ['note' => 'تاريخ خاطئ'])->assertSessionHasNoErrors();
         $this->assertSame(['approved', 'cancelled'], [$run->fresh()->status, $e->fresh()->status]);
         $this->assertSame(300.0, $adv->fresh()->balance());
     }
@@ -281,7 +291,7 @@ class PayrollTest extends TestCase
 
     public function test_advance_requests_are_off_until_switched_on(): void
     {
-        $this->actingAs($this->ali)->get('/self/advances')->assertInertia(fn (Assert $p) => $p->component('self/Advances')->where('enabled', false));
+        $this->actingAs($this->ali)->get('/self/advances')->assertRedirect('/self/attendance'); // no financial page for staff while requests are off
         $this->actingAs($this->ali)->post('/self/advances', ['amount' => 200, 'repay_mode' => 'once'])->assertForbidden();
 
         $this->settings(['advance_requests' => true]);

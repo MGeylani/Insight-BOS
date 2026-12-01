@@ -3,21 +3,18 @@
 namespace App\Http\Controllers\Hr;
 
 use App\Http\Controllers\Controller;
-use App\Models\Advance;
 use App\Models\AdvanceRequest;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
-use App\Models\PayrollLine;
 use App\Models\WorkLog;
 use App\Services\Hr\AdvanceRequests;
 use App\Services\Hr\Attendance;
 use App\Services\Hr\Leaves;
-use App\Services\Hr\Payslips;
+use App\Services\Hr\Payroll;
 use App\Services\Hr\WorkLogs;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -32,12 +29,18 @@ class SelfServiceController extends Controller
         if (! $user->keepsHours()) {
             return redirect('/my-work');
         }
+        // Staff see the month still open: once its payroll is approved the month is closed and leaves this page.
+        $months = self::openMonths();
         $month = self::month($request->query('month'));
+        if (! in_array($month->format('Y-m'), $months, true)) {
+            $month = Carbon::parse($months[0].'-01');
+        }
         $days = Attendance::days(collect([$user]), $month->copy()->startOfMonth(), $month->copy()->endOfMonth()->min(today()))[$user->id] ?? [];
         $open = Attendance::open($user);
 
         return Inertia::render('self/Attendance', [
             'month' => $month->format('Y-m'),
+            'months' => $months,
             'days' => array_values(array_reverse($days)),
             'totals' => Attendance::totals($days),
             'open' => $open?->check_in_at->toIso8601String(),
@@ -118,17 +121,12 @@ class SelfServiceController extends Controller
     public function advances(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
-        if (! $user->keepsHours()) {
-            return redirect('/my-work');
+        // Staff see no financial records; the page exists only to request an advance when that is switched on.
+        if (! $user->keepsHours() || ! AdvanceRequests::enabled()) {
+            return redirect('/self/attendance');
         }
 
         return Inertia::render('self/Advances', [
-            'advances' => Advance::with('returns')->where('user_id', $user->id)->where('kind', 'salary_advance')->where('status', 'posted')->latest('date')->get()
-                ->map(fn (Advance $a) => [
-                    ...$a->only('id', 'number', 'currency', 'repay_mode', 'instalments'), 'date' => $a->date->toDateString(),
-                    'amount' => (float) $a->amount, 'returned' => $a->returned(), 'balance' => $a->balance(), 'repay_from' => $a->repayStart()->format('Y-m'),
-                    'next' => $a->balance() > 0 ? $a->nextDeduction() : 0,
-                ]),
             'requests' => AdvanceRequest::with('decider:id,name')->where('user_id', $user->id)->latest()->limit(50)->get()->map(fn (AdvanceRequest $r) => [
                 ...$r->only('id', 'reason', 'repay_mode', 'instalments', 'status', 'decision_note'), 'amount' => (float) $r->amount,
                 'created_at' => $r->created_at->toIso8601String(), 'decider' => $r->decider?->name,
@@ -136,27 +134,6 @@ class SelfServiceController extends Controller
             'enabled' => AdvanceRequests::enabled(),
             'repay_modes' => config('payroll.repay_modes'),
         ]);
-    }
-
-    /** «قسائمي»: the person's payslips from paid runs. */
-    public function payslips(Request $request): Response
-    {
-        return Inertia::render('self/Payslips', [
-            'payslips' => Payslips::forUser($request->user())->map(fn (PayrollLine $l) => [
-                'id' => $l->id, 'month' => $l->run->month(), 'paid_on' => $l->run->paid_on?->toDateString(),
-                'payment_method' => $l->payment_method, 'earnings' => $l->earnings(), 'deductions' => $l->deductions(), 'net' => $l->net(),
-                'items' => $l->items->where('amount', '>', 0)->map(fn ($i) => ['label' => $i->label, 'direction' => $i->direction, 'amount' => (float) $i->amount])->values(),
-            ]),
-            'methods' => config('payroll.payment_methods'),
-        ]);
-    }
-
-    public function payslipPdf(Request $request, PayrollLine $line): HttpResponse
-    {
-        // Only one's own, once paid (payroll staff use the run page).
-        abort_unless((int) $line->user_id === $request->user()->id && $line->run?->status === 'paid', 404);
-
-        return PayrollController::pdfResponse($request, $line);
     }
 
     public function storeAdvanceRequest(Request $request): RedirectResponse
@@ -226,6 +203,15 @@ class SelfServiceController extends Controller
     public static function statuses(): array
     {
         return ['pending' => 'بانتظار الاعتماد', 'approved' => 'معتمدة', 'rejected' => 'مرفوضة', 'cancelled' => 'ملغاة'];
+    }
+
+    /** Months a person may still look at: this month, and last month until its payroll is approved. @return list<string> newest first */
+    public static function openMonths(): array
+    {
+        $now = today()->startOfMonth();
+        $last = $now->copy()->subMonthNoOverflow();
+
+        return array_values(array_filter([$now->format('Y-m'), Payroll::monthClosed($last) ? null : $last->format('Y-m')]));
     }
 
     public static function month(?string $m): Carbon

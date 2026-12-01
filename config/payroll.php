@@ -12,7 +12,7 @@ return [
         'draft' => 'مسودة',
         'review' => 'بانتظار الاعتماد',
         'approved' => 'معتمد',
-        'paid' => 'مصروف',
+        'paid' => 'مُسلَّم بالكامل',
     ],
 
     // kind => [label, direction]
@@ -37,7 +37,6 @@ return [
         'deduct_unpaid_leave' => true, // approved leave of an unpaid type
         'deduct_lateness' => false,    // late minutes not covered by the monthly permission balance
         'advance_requests' => false,   // employees may request a salary advance themselves
-        'email_payslips' => true,      // email each person their payslip (PDF) when the run is paid
         'cash_account_id' => null,     // where cash salaries are paid from
         'transfer_account_id' => null, // where transfers are paid from
         'expense_category_id' => null, // «رواتب وأجور» when empty

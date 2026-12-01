@@ -11,12 +11,12 @@ class PayrollLine extends Model
 {
     protected $fillable = [
         'payroll_run_id', 'user_id', 'employee_id', 'department_id', 'job_title', 'base_salary', 'allowances', 'pay_currency', 'fx_rate',
-        'work_days', 'employed_days', 'day_rate', 'day_minutes', 'payment_method', 'account_id', 'payout', 'note', 'payslip_sent_at',
+        'work_days', 'employed_days', 'day_rate', 'day_minutes', 'payment_method', 'account_id', 'payout', 'note',
     ];
 
     protected function casts(): array
     {
-        return ['base_salary' => 'decimal:2', 'allowances' => 'decimal:2', 'fx_rate' => 'decimal:6', 'day_rate' => 'decimal:4', 'payslip_sent_at' => 'datetime'];
+        return ['base_salary' => 'decimal:2', 'allowances' => 'decimal:2', 'fx_rate' => 'decimal:6', 'day_rate' => 'decimal:4', 'delivered_on' => 'date', 'delivered_at' => 'datetime'];
     }
 
     public function run(): BelongsTo
@@ -42,6 +42,28 @@ class PayrollLine extends Model
     public function account(): BelongsTo
     {
         return $this->belongsTo(Account::class)->withTrashed();
+    }
+
+    public function expense(): BelongsTo
+    {
+        return $this->belongsTo(Expense::class);
+    }
+
+    public function deliverer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'delivered_by')->withTrashed();
+    }
+
+    /** Handed over (cash against a signed payslip, or a transfer) with its proof uploaded. */
+    public function isDelivered(): bool
+    {
+        return $this->delivered_at !== null;
+    }
+
+    /** Needs a handover: something to pay that has not been handed over yet. */
+    public function awaitsDelivery(): bool
+    {
+        return ! $this->isDelivered() && $this->net() > 0;
     }
 
     public function items(): HasMany

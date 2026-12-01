@@ -509,8 +509,6 @@ Route::middleware('auth')->group(function () {
         Route::get('advances', [SelfServiceController::class, 'advances'])->name('advances');
         Route::post('advances', [SelfServiceController::class, 'storeAdvanceRequest'])->name('advances.request');
         Route::post('advance-requests/{advanceRequest}/cancel', [SelfServiceController::class, 'cancelAdvanceRequest'])->name('advances.cancel');
-        Route::get('payslips', [SelfServiceController::class, 'payslips'])->name('payslips');
-        Route::get('payslips/{line}/pdf', [SelfServiceController::class, 'payslipPdf'])->name('payslips.pdf');
     });
     Route::get('privacy', [PrivacyController::class, 'show'])->name('privacy');
     Route::post('privacy/ack', [PrivacyController::class, 'acknowledge'])->name('privacy.ack');
@@ -551,12 +549,10 @@ Route::middleware('auth')->group(function () {
         Route::post('payroll/adjustments', [PayrollController::class, 'storeAdjustment'])->name('payroll.adjustments.store');
         Route::delete('payroll/adjustments/{adjustment}', [PayrollController::class, 'destroyAdjustment'])->name('payroll.adjustments.destroy');
         Route::put('payroll/lines/{line}', [PayrollController::class, 'updateLine'])->name('payroll.lines.update');
-        Route::post('payroll/{run}/payslips', [PayrollController::class, 'sendPayslips'])->name('payroll.payslips.send');
         Route::middleware('can:payroll.view')->group(function () {
             Route::get('payroll', [PayrollController::class, 'index'])->name('payroll.index');
             Route::get('payroll/report', [PayrollController::class, 'report'])->name('payroll.report');
             Route::get('payroll/report/export', [PayrollController::class, 'export'])->name('payroll.report.export');
-            Route::get('payroll/lines/{line}/pdf', [PayrollController::class, 'payslip'])->name('payroll.lines.pdf');
             Route::get('payroll/{month}', [PayrollController::class, 'show'])->where('month', '\\d{4}-\\d{2}')->name('payroll.show');
         });
         Route::middleware('can:payroll.prepare')->group(function () {
@@ -573,8 +569,10 @@ Route::middleware('auth')->group(function () {
             Route::put('payroll-settings', [PayrollController::class, 'settings'])->name('payroll.settings');
         });
         Route::middleware('can:payroll.pay')->group(function () {
-            Route::post('payroll/{run}/pay', [PayrollController::class, 'pay'])->name('payroll.pay');
-            Route::post('payroll/{run}/unpay', [PayrollController::class, 'unpay'])->name('payroll.unpay');
+            Route::post('payroll/lines/{line}/deliver', [PayrollController::class, 'deliver'])->name('payroll.deliver');
+            Route::post('payroll/lines/{line}/undeliver', [PayrollController::class, 'undeliver'])->name('payroll.undeliver');
+            Route::get('payroll/lines/{line}/pdf', [PayrollController::class, 'payslip'])->name('payroll.lines.pdf');
+            Route::get('payroll/{run}/payslips', [PayrollController::class, 'payslips'])->name('payroll.payslips');
         });
         Route::middleware('can:hr.view')->group(function () {
             Route::get('employees', [EmployeeController::class, 'index'])->name('employees.index');

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
@@ -32,6 +32,8 @@ const form = useForm({
     } : {}),
 });
 const skillsText = ref((e.skills ?? []).join('، '));
+// Staff are on a monthly salary; hourly or per-task pay is for contractors only.
+watch(() => form.employment_type, (t) => { if (t !== 'freelancer') form.pay_type = 'monthly'; });
 const salaryLabel = computed(() => ({ monthly: 'الراتب الأساسي الشهري', hourly: 'أجر الساعة', per_task: 'أجر المهمة' })[form.pay_type] ?? 'الأجر');
 
 function submit() {
@@ -110,7 +112,7 @@ function submit() {
                 <h2 class="mb-1 font-semibold text-navy">الأجر والتكلفة</h2>
                 <p class="mb-4 text-xs text-slate-500">يراه من يملك «عرض الرواتب والتكلفة» فقط. تكلفة الساعة تُستخدم في ربحية المشاريع.</p>
                 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <Field label="طريقة الأجر" id="pt"><select id="pt" v-model="form.pay_type" class="field-input"><option v-for="(l, k) in vocab.pay_types" :key="k" :value="k">{{ l }}</option></select></Field>
+                    <Field label="طريقة الأجر" id="pt" :error="form.errors.pay_type" :hint="form.employment_type === 'freelancer' ? '' : 'الموظف براتب شهري؛ الأجر بالساعة أو بالمهمة للمستقل (متعاقد).'"><select id="pt" v-model="form.pay_type" class="field-input" :disabled="form.employment_type !== 'freelancer'"><option v-for="(l, k) in vocab.pay_types" :key="k" :value="k">{{ l }}</option></select></Field>
                     <Field :label="salaryLabel" id="bs" :error="form.errors.base_salary"><input id="bs" v-model="form.base_salary" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
                     <Field label="البدلات الشهرية" id="al" :error="form.errors.allowances"><input id="al" v-model="form.allowances" type="number" step="0.01" min="0" dir="ltr" class="field-input" /></Field>
                     <Field label="العملة" id="cur"><select id="cur" v-model="form.pay_currency" class="field-input"><option v-for="c in currencies" :key="c" :value="c">{{ c }}</option></select></Field>

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { ChevronDown, RefreshCw, Send, CheckCircle2, Undo2, Banknote, Trash2, Plus, Pencil, RotateCcw, Gift, MinusCircle, FileText, Mail } from '@lucide/vue';
+import { ChevronDown, RefreshCw, Send, CheckCircle2, Undo2, Trash2, Plus, Pencil, RotateCcw, Gift, MinusCircle, FileText, Printer, HandCoins } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -30,24 +30,27 @@ const opts = { preserveScroll: true };
 // Workflow
 const post = (path, msg) => (!msg || confirm(msg)) && router.post(`/hr/payroll/${props.run.id}/${path}`, {}, opts);
 const destroy = () => confirm('حذف مسودة الكشف؟') && router.delete(`/hr/payroll/${props.run.id}`);
-// Payslips: PDF per person; by email once paid (everyone, or one person).
-const paid = computed(() => props.run.status === 'paid');
-const canMail = computed(() => paid.value && (props.can.prepare || props.can.pay));
-const sendSlips = (l = null) => confirm(l ? `إرسال قسيمة ${l.user?.name} إلى بريده؟` : 'إرسال قسيمة كل موظف إلى بريده؟')
-    && router.post(`/hr/payroll/${props.run.id}/payslips`, l ? { user_id: l.user_id } : {}, opts);
-const noteFor = ref(null); // 'reopen' | 'unpay'
+// Payslips stay with finance: printed once approved, signed by the employee on receipt.
+const printable = computed(() => props.can.print && ['approved', 'paid'].includes(props.run.status));
+const d = computed(() => props.run.delivery);
+const noteFor = ref(null); // 'reopen'
 const noteForm = useForm({ note: '' });
 const sendNote = () => noteForm.post(`/hr/payroll/${props.run.id}/${noteFor.value}`, { ...opts, onSuccess: () => { noteFor.value = null; noteForm.reset(); } });
 
-// Paying: method and account per person (defaults from the line).
-const paying = ref(false);
-const payForm = useForm({ date: today, lines: {} });
-const openPay = () => {
-    payForm.lines = Object.fromEntries(props.lines.map((l) => [l.id, { payment_method: l.payment_method, account_id: l.account_id }]));
-    paying.value = true;
+// Handover, one person at a time: cash against the signed payslip, or a transfer; the proof is required.
+const handing = ref(null);
+const handForm = useForm({ date: today, payment_method: 'transfer', account_id: null, note: '', proof: null });
+const openHand = (l) => {
+    handForm.reset(); handForm.clearErrors();
+    Object.assign(handForm, { date: today, payment_method: l.payment_method, account_id: l.account_id ?? props.default_accounts[l.payment_method] ?? null });
+    handing.value = l;
 };
-const pay = () => payForm.post(`/hr/payroll/${props.run.id}/pay`, { ...opts, onSuccess: () => (paying.value = false) });
+const hand = () => handForm.post(`/hr/payroll/lines/${handing.value.id}/deliver`, { ...opts, forceFormData: true, onSuccess: () => (handing.value = null) });
+const undoFor = ref(null);
+const undoForm = useForm({ note: '' });
+const undo = () => undoForm.post(`/hr/payroll/lines/${undoFor.value.id}/undeliver`, { ...opts, onSuccess: () => { undoFor.value = null; undoForm.reset(); } });
 const lineEditable = computed(() => props.run.status !== 'paid' && (props.can.prepare || props.can.pay));
+const canHand = computed(() => props.can.pay && props.run.status === 'approved');
 const setLine = (l, patch) => router.put(`/hr/payroll/lines/${l.id}`, patch, opts);
 
 // One item by hand
@@ -88,13 +91,16 @@ const detail = (i) => {
                     <Btn variant="secondary" @click="noteFor = 'reopen'"><Undo2 class="size-4" /> إعادة إلى مسودة</Btn>
                     <Btn v-if="run.status === 'review'" @click="post('approve', 'اعتماد الكشف؟')"><CheckCircle2 class="size-4" /> اعتماد</Btn>
                 </template>
-                <Btn v-if="can.pay && run.status === 'approved'" @click="openPay"><Banknote class="size-4" /> صرف الرواتب</Btn>
-                <Btn v-if="canMail" variant="secondary" @click="sendSlips()"><Mail class="size-4" /> إرسال القسائم بالبريد</Btn>
-                <Btn v-if="can.pay && run.status === 'paid'" variant="secondary" @click="noteFor = 'unpay'"><Undo2 class="size-4" /> التراجع عن الصرف</Btn>
+                <a v-if="printable" :href="`/hr/payroll/${run.id}/payslips`" target="_blank" class="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-medium text-white hover:bg-navy/90"><Printer class="size-4" /> طباعة كل القسائم</a>
             </template>
         </PageHeader>
         <HrTabs />
 
+        <div v-if="['approved', 'paid'].includes(run.status)" class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm" :class="d.done === d.total ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-sky-200 bg-sky-50 text-sky-900'">
+            <HandCoins class="size-4" />
+            <span><b class="num">{{ d.done }}</b> من <b class="num">{{ d.total }}</b> سُلِّمت رواتبهم ({{ money(d.delivered) }} من {{ money(t.net) }}).</span>
+            <span v-if="d.done < d.total" class="text-xs">اطبع القسيمة، سلّم الراتب، ثم «تسليم» مع صورة القسيمة الموقّعة أو إيصال التحويل.</span>
+        </div>
         <div v-if="draft && run.return_note" class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">أُعيد إلى مسودة: {{ run.return_note }}</div>
 
         <div class="mb-6 grid gap-4 sm:grid-cols-4">
@@ -121,7 +127,12 @@ const detail = (i) => {
                                 <td class="num text-red-700">{{ l.deductions ? money(l.deductions) : '—' }}</td>
                                 <td class="num font-semibold" :class="l.net < 0 ? 'text-red-700' : 'text-navy'">{{ money(l.net) }}</td>
                                 <td class="whitespace-nowrap text-sm" @click.stop>
-                                    <template v-if="lineEditable">
+                                    <template v-if="l.delivered_on">
+                                        <Badge tone="green">سُلِّم {{ formatDate(l.delivered_on) }}</Badge>
+                                        <span class="ms-1 text-xs text-slate-500">{{ methods[l.payment_method] }} · {{ l.account ?? '—' }}</span>
+                                    </template>
+                                    <Btn v-else-if="canHand && l.net > 0" size="sm" @click="openHand(l)"><HandCoins class="size-3.5" /> تسليم</Btn>
+                                    <template v-else-if="lineEditable">
                                         <select :value="l.payment_method" class="field-input w-auto py-1 text-xs" @change="setLine(l, { payment_method: $event.target.value })"><option v-for="(lb, k) in methods" :key="k" :value="k">{{ lb }}</option></select>
                                         <select :value="l.account_id" class="field-input ms-1 w-auto py-1 text-xs" @change="setLine(l, { account_id: $event.target.value || null })"><option :value="null">الحساب…</option><option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option></select>
                                     </template>
@@ -150,11 +161,12 @@ const detail = (i) => {
                                             <div class="flex justify-between"><dt>أيام العمل في الشهر</dt><dd class="num">{{ l.work_days }}</dd></div>
                                             <div class="flex justify-between"><dt>أجر اليوم (÷ 30)</dt><dd class="num">{{ money(l.day_rate) }}</dd></div>
                                             <div class="flex justify-between gap-3"><dt>الحساب / المحفظة</dt><dd class="text-end">{{ l.payout ?? '— غير مسجّل في الملف' }}</dd></div>
-                                            <div class="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
-                                                <a :href="`/hr/payroll/lines/${l.id}/pdf`" target="_blank" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-brand hover:bg-white"><FileText class="size-3.5" /> القسيمة PDF{{ paid ? '' : ' (غير نهائية)' }}</a>
-                                                <button v-if="canMail" type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-brand hover:bg-white" @click="sendSlips(l)"><Mail class="size-3.5" /> إرسال بالبريد</button>
+                                            <div v-if="printable || l.delivered_on" class="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
+                                                <a v-if="printable" :href="`/hr/payroll/lines/${l.id}/pdf`" target="_blank" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-brand hover:bg-white"><FileText class="size-3.5" /> القسيمة للطباعة</a>
+                                                <Link v-if="l.expense" :href="`/finance/expenses/${l.expense.id}`" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-brand hover:bg-white">{{ l.expense.number }} والإثبات</Link>
+                                                <button v-if="l.delivered_on && can.pay" type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-500 hover:bg-white hover:text-red-600" @click="undoFor = l"><Undo2 class="size-3.5" /> تراجع عن التسليم</button>
                                             </div>
-                                            <p v-if="l.payslip_sent_at" class="text-slate-500">أُرسلت القسيمة {{ formatDateTime(l.payslip_sent_at) }}</p>
+                                            <p v-if="l.delivered_on" class="text-slate-500">سلّمه {{ l.delivered_by ?? '—' }} في {{ formatDate(l.delivered_on) }}</p>
                                         </dl>
                                     </div>
                                 </td>
@@ -227,30 +239,33 @@ const detail = (i) => {
             <template #footer><Btn variant="secondary" @click="adding = false">تراجع</Btn><Btn :loading="adj.processing" @click="addAdj">إضافة</Btn></template>
         </Modal>
 
-        <Modal v-model="paying" title="صرف الرواتب" wide>
-            <Field label="تاريخ الصرف" id="pd" :error="payForm.errors.date"><input id="pd" v-model="payForm.date" type="date" :max="today" dir="ltr" class="field-input w-auto" /></Field>
-            <div class="mt-4 overflow-x-auto">
-                <table class="tbl">
-                    <thead><tr><th>الموظف</th><th>الصافي</th><th>الطريقة</th><th>من حساب</th></tr></thead>
-                    <tbody>
-                        <tr v-for="l in lines" :key="l.id">
-                            <td>{{ l.user?.name }}<p v-if="l.payout" class="text-xs text-slate-500">{{ l.payout }}</p></td>
-                            <td class="num font-semibold">{{ money(l.net) }}</td>
-                            <td><select v-model="payForm.lines[l.id].payment_method" class="field-input py-1 text-sm" @change="payForm.lines[l.id].account_id = default_accounts[payForm.lines[l.id].payment_method] ?? payForm.lines[l.id].account_id"><option v-for="(lb, k) in methods" :key="k" :value="k">{{ lb }}</option></select></td>
-                            <td><select v-model="payForm.lines[l.id].account_id" class="field-input py-1 text-sm"><option :value="null">—</option><option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }} ({{ a.currency }})</option></select></td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            <p v-if="payForm.errors.lines || payForm.errors.run" class="field-error mt-2">{{ payForm.errors.lines || payForm.errors.run }}</p>
-            <p class="mt-3 text-xs text-slate-500">يُسجَّل مصروف معتمد واحد لكل حساب (تصنيف «رواتب وأجور»، بعملة الحساب وسعر يوم الصرف)، وتُخصم أقساط السلف منها.</p>
-            <template #footer><Btn variant="secondary" @click="paying = false">تراجع</Btn><Btn :loading="payForm.processing" @click="pay"><Banknote class="size-4" /> صرف {{ money(t.net) }}</Btn></template>
+        <Modal :model-value="!!handing" :title="`تسليم راتب ${handing?.user?.name ?? ''}`" @update:model-value="handing = null">
+            <template v-if="handing">
+                <p class="mb-4 rounded-xl bg-slate-50 p-3 text-sm">الصافي <b class="num text-navy">{{ money(handing.net) }}</b><template v-if="handing.payout"> · {{ handing.payout }}</template></p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <Field label="تاريخ التسليم" id="hd" :error="handForm.errors.date" required><input id="hd" v-model="handForm.date" type="date" :max="today" dir="ltr" class="field-input" /></Field>
+                    <Field label="الطريقة" id="hm"><select id="hm" v-model="handForm.payment_method" class="field-input" @change="handForm.account_id = default_accounts[handForm.payment_method] ?? handForm.account_id"><option v-for="(lb, k) in methods" :key="k" :value="k">{{ lb }}</option></select></Field>
+                    <Field label="صُرف من حساب" id="ha" :error="handForm.errors.account_id" required class="sm:col-span-2"><select id="ha" v-model="handForm.account_id" class="field-input"><option :value="null">—</option><option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }} ({{ a.currency }})</option></select></Field>
+                    <Field :label="handForm.payment_method === 'cash' ? 'صورة القسيمة بعد توقيع الموظف' : 'صورة إيصال التحويل'" id="hp" :error="handForm.errors.proof || handForm.errors.file" required class="sm:col-span-2">
+                        <input id="hp" type="file" accept="image/*,application/pdf" class="field-input" @input="handForm.proof = $event.target.files[0]" />
+                    </Field>
+                    <Field label="ملاحظة" id="hn" class="sm:col-span-2"><input id="hn" v-model="handForm.note" class="field-input" placeholder="مثل: رقم الحوالة" /></Field>
+                </div>
+                <p v-if="handForm.errors.line || handForm.errors.run" class="field-error mt-2">{{ handForm.errors.line || handForm.errors.run }}</p>
+                <p class="mt-3 text-xs text-slate-500">يُغلق التسليم القسيمة: يُسجَّل مصروف معتمد («رواتب وأجور») ويُحفظ الإثبات عليه في المالية، وتُخصم أقساط السلف.</p>
+            </template>
+            <template #footer><Btn variant="secondary" @click="handing = null">تراجع</Btn><Btn :loading="handForm.processing" @click="hand"><HandCoins class="size-4" /> تم التسليم</Btn></template>
         </Modal>
 
-        <Modal :model-value="!!noteFor" :title="noteFor === 'unpay' ? 'التراجع عن الصرف' : 'إعادة الكشف إلى مسودة'" @update:model-value="noteFor = null">
+        <Modal :model-value="!!undoFor" :title="`التراجع عن تسليم راتب ${undoFor?.user?.name ?? ''}`" @update:model-value="undoFor = null">
+            <Field label="السبب" id="un" :error="undoForm.errors.note" required><textarea id="un" v-model="undoForm.note" rows="3" class="field-input" /></Field>
+            <p class="mt-2 text-xs text-slate-500">يُلغى مصروفه في المالية (ويبقى الإثبات عليه للأرشيف) ويُزال خصم السلف.</p>
+            <template #footer><Btn variant="secondary" @click="undoFor = null">تراجع</Btn><Btn variant="danger" :loading="undoForm.processing" @click="undo">تأكيد</Btn></template>
+        </Modal>
+
+        <Modal :model-value="!!noteFor" title="إعادة الكشف إلى مسودة" @update:model-value="noteFor = null">
             <Field label="السبب" id="nn" :error="noteForm.errors.note" required><textarea id="nn" v-model="noteForm.note" rows="3" class="field-input" /></Field>
-            <p v-if="noteFor === 'unpay'" class="mt-2 text-xs text-slate-500">تُلغى مصروفات الكشف في المالية ويُزال خصم السلف، ويعود الكشف معتمداً.</p>
-            <template #footer><Btn variant="secondary" @click="noteFor = null">تراجع</Btn><Btn :variant="noteFor === 'unpay' ? 'danger' : 'primary'" :loading="noteForm.processing" @click="sendNote">تأكيد</Btn></template>
+            <template #footer><Btn variant="secondary" @click="noteFor = null">تراجع</Btn><Btn :loading="noteForm.processing" @click="sendNote">تأكيد</Btn></template>
         </Modal>
     </AppLayout>
 </template>

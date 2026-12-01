@@ -20,7 +20,9 @@ use App\Notifications\TaskNotification;
 use App\Services\ActivityLogger;
 use App\Services\Finance\Expenses;
 use App\Services\NumberSequencer;
+use App\Services\Storage\Attachments;
 use Carbon\CarbonInterface;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -49,7 +51,8 @@ use Illuminate\Validation\ValidationException;
  * deduction on the advance (an AdvanceReturn with no account).
  *
  * Any item can be changed by hand while the run is a draft (it is then kept by recalculations: `edited`).
- * draft → review (submit) → approved → paid (one approved expense per paying account, category «رواتب وأجور»).
+ * draft → review (submit) → approved → each salary handed over with its proof (one approved expense per person,
+ * category «رواتب وأجور») → paid when all are. Approving closes the month's attendance and leave.
  */
 class Payroll
 {
@@ -130,7 +133,7 @@ class Payroll
             ->whereHas('user', fn ($q) => $q->where('is_guest', false))->get()
             ->map(fn (Employee $e) => ['user' => $e->user?->only('id', 'name'), 'employee_id' => $e->id, 'reason' => match (true) {
                 $e->employment_type === 'freelancer' => 'متعاقد: يُدفع له بفواتير المورد',
-                $e->pay_type && $e->pay_type !== 'monthly' => 'الأجر ليس راتباً شهرياً',
+                $e->pay_type && $e->pay_type !== 'monthly' => 'الأجر ليس راتباً شهرياً: حوّل ملفه إلى «مستقل» (متعاقد) واربطه بمورد',
                 ! ($e->base_salary > 0) => 'لا راتب أساسي في ملفه',
                 default => 'لم يكن على رأس العمل في هذا الشهر',
             }])->sortBy('user.name')->values()->all();
@@ -508,6 +511,9 @@ class Payroll
     public static function updateLine(PayrollLine $line, array $data): void
     {
         self::assertStatus($line->run, ['draft', 'review', 'approved']);
+        if ($line->isDelivered()) {
+            throw ValidationException::withMessages(['line' => 'سُلِّم هذا الراتب؛ تراجع عن التسليم أولاً.']);
+        }
         if (! empty($data['account_id']) && ! Account::where('is_active', true)->whereKey($data['account_id'])->exists()) {
             throw ValidationException::withMessages(['account_id' => 'الحساب غير متاح.']);
         }
@@ -606,7 +612,7 @@ class Payroll
         self::assertStatus($run, ['review']);
         $run->forceFill(['status' => 'approved', 'approved_by' => $by->id, 'approved_at' => now()])->save();
         ActivityLogger::log('payroll.approved', $run, "اعتماد {$run->label()}");
-        self::notify(self::holders('payroll.pay', $by), 'payroll.approved', "{$run->label()} معتمد وجاهز للصرف",
+        self::notify(self::holders('payroll.pay', $by), 'payroll.approved', "{$run->label()} معتمد وجاهز للتسليم",
             'الصافي '.number_format(self::totals($run)['net'], 2).' USD', self::runUrl($run->period));
     }
 
@@ -614,6 +620,9 @@ class Payroll
     public static function reopen(PayrollRun $run, User $by, string $note): void
     {
         self::assertStatus($run, ['review', 'approved']);
+        if ($run->lines()->whereNotNull('delivered_at')->exists()) {
+            throw ValidationException::withMessages(['run' => 'سُلِّمت رواتب من هذا الكشف؛ تراجع عن تسليمها أولاً.']);
+        }
         $run->forceFill(['status' => 'draft', 'approved_by' => null, 'approved_at' => null, 'return_note' => $note])->save();
         ActivityLogger::log('payroll.reopened', $run, "إعادة {$run->label()} إلى مسودة: $note");
         $to = User::whereIn('id', array_filter([$run->submitted_by, $run->created_by]))->where('id', '!=', $by->id)->get();
@@ -621,83 +630,125 @@ class Payroll
     }
 
     /**
-     * Pay an approved run: per line its method and account (defaults from the line), one approved expense per account
-     * in that account's currency, advance deductions recorded on the advances.
+     * Hand one person's salary over (an approved run): cash against the payslip they sign, or a transfer. The proof
+     * (photo of the signed payslip or of the transfer receipt) is required and is kept on the line's expense in
+     * finance. This closes the line: its expense is booked (approved, «رواتب وأجور», on the company) and its
+     * advance instalments are recorded on the advances. The run is paid once every line with pay is handed over.
      *
-     * @param  array<int, array{payment_method?: string, account_id?: int|null}>  $lines  line id => choice
+     * @param  array{date: string, payment_method: string, account_id: int, note?: ?string}  $data
      */
-    public static function pay(PayrollRun $run, User $by, CarbonInterface|string $date, array $lines = []): void
+    public static function deliver(PayrollLine $line, User $by, array $data, UploadedFile $proof): void
     {
+        $run = $line->run;
         self::assertStatus($run, ['approved']);
-        $date = Carbon::parse($date)->startOfDay();
-        if ($date->isAfter(today())) {
-            throw ValidationException::withMessages(['date' => 'لا يُسجَّل الصرف بتاريخ مستقبلي.']);
+        $line->load('items.advance', 'user:id,name');
+        if ($line->isDelivered()) {
+            throw ValidationException::withMessages(['line' => "سُلِّم راتب {$line->user?->name} من قبل."]);
         }
-        $run->load('lines.items.advance', 'lines.user:id,name');
+        if ($line->net() <= 0) {
+            throw ValidationException::withMessages(['line' => 'لا صافي يُسلَّم لهذا الموظف.']);
+        }
+        $date = Carbon::parse($data['date'])->startOfDay();
+        if ($date->isAfter(today())) {
+            throw ValidationException::withMessages(['date' => 'لا يُسجَّل التسليم بتاريخ مستقبلي.']);
+        }
+        $acc = Account::where('is_active', true)->find($data['account_id']);
+        if (! $acc) {
+            throw ValidationException::withMessages(['account_id' => 'اختر الحساب الذي صُرف منه الراتب.']);
+        }
 
-        DB::transaction(function () use ($run, $by, $date, $lines) {
-            $byAccount = [];
-            foreach ($run->lines as $line) {
-                $choice = $lines[$line->id] ?? [];
-                $line->fill(array_filter(['payment_method' => $choice['payment_method'] ?? null, 'account_id' => $choice['account_id'] ?? null]))->save();
-                if ($line->net() <= 0) {
+        DB::transaction(function () use ($line, $run, $by, $data, $date, $acc, $proof) {
+            $line->forceFill(['payment_method' => $data['payment_method'], 'account_id' => $acc->id])->save();
+            $rate = Expenses::rate($acc->currency, $date);
+            $e = new Expense([
+                'date' => $date->toDateString(), 'category_id' => self::expenseCategory()->id,
+                'description' => "راتب {$line->user?->name} — {$run->label()}".(! empty($data['note']) ? " ({$data['note']})" : ''),
+                'amount' => round($line->net() * $rate, 2), 'currency' => $acc->currency, 'fx_rate' => $rate, 'paid_by' => 'account', 'account_id' => $acc->id,
+                'payroll_run_id' => $run->id, 'user_id' => $by->id, 'created_by' => $by->id,
+            ]);
+            $e->number = NumberSequencer::next('expense');
+            $e->status = 'approved';
+            $e->forceFill(['decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => 'تسليم راتب من كشف الرواتب'])->save();
+            ActivityLogger::log('finance.expense_created', $e, "مصروف {$e->number} من {$run->label()}: {$e->amount} {$e->currency}");
+
+            foreach ($line->items->where('kind', 'advance')->where('amount', '>', 0) as $item) {
+                $adv = $item->advance;
+                if (! $adv || ! $adv->isPosted()) {
                     continue;
                 }
-                if (! $line->account_id || ! ($acc = Account::where('is_active', true)->find($line->account_id))) {
-                    throw ValidationException::withMessages(['lines' => "اختر الحساب الذي يُصرف منه راتب {$line->user?->name}."]);
-                }
-                $byAccount[$acc->id] ??= ['account' => $acc, 'usd' => 0.0, 'people' => 0];
-                $byAccount[$acc->id]['usd'] += $line->net();
-                $byAccount[$acc->id]['people']++;
-            }
-            $category = self::expenseCategory();
-            foreach ($byAccount as ['account' => $acc, 'usd' => $usd, 'people' => $n]) {
-                $rate = Expenses::rate($acc->currency, $date);
-                $e = new Expense([
-                    'date' => $date->toDateString(), 'category_id' => $category->id, 'description' => "{$run->label()} ($n ".($n === 1 ? 'موظف' : 'موظفين').')',
-                    'amount' => round($usd * $rate, 2), 'currency' => $acc->currency, 'fx_rate' => $rate, 'paid_by' => 'account', 'account_id' => $acc->id,
-                    'payroll_run_id' => $run->id, 'user_id' => $by->id, 'created_by' => $by->id,
-                ]);
-                $e->number = NumberSequencer::next('expense');
-                $e->status = 'approved';
-                $e->forceFill(['decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => 'صرف كشف الرواتب'])->save();
-                ActivityLogger::log('finance.expense_created', $e, "مصروف {$e->number} من {$run->label()}: {$e->amount} {$e->currency}");
-            }
-            foreach ($run->lines as $line) {
-                foreach ($line->items->where('kind', 'advance')->where('amount', '>', 0) as $item) {
-                    $adv = $item->advance;
-                    if (! $adv || ! $adv->isPosted()) {
-                        continue;
-                    }
-                    $amount = min($adv->balance(), round((float) $item->amount * (float) $adv->fx_rate, 2));
-                    if ($amount > 0) {
-                        AdvanceReturn::create([
-                            'advance_id' => $adv->id, 'payroll_item_id' => $item->id, 'account_id' => null, 'date' => $date->toDateString(),
-                            'amount' => $amount, 'notes' => "خصم من {$run->label()}", 'created_by' => $by->id,
-                        ]);
-                    }
+                $amount = min($adv->balance(), round((float) $item->amount * (float) $adv->fx_rate, 2));
+                if ($amount > 0) {
+                    AdvanceReturn::create([
+                        'advance_id' => $adv->id, 'payroll_item_id' => $item->id, 'account_id' => null, 'date' => $date->toDateString(),
+                        'amount' => $amount, 'notes' => "خصم من {$run->label()}", 'created_by' => $by->id,
+                    ]);
                 }
             }
-            $run->forceFill(['status' => 'paid', 'paid_by' => $by->id, 'paid_at' => now(), 'paid_on' => $date->toDateString()])->save();
-            ActivityLogger::log('payroll.paid', $run, "صرف {$run->label()}: ".number_format(self::totals($run)['net'], 2).' USD');
+            $line->forceFill(['delivered_on' => $date->toDateString(), 'delivered_at' => now(), 'delivered_by' => $by->id, 'expense_id' => $e->id])->save();
+            // The proof lives with the expense in finance (on the connected cloud storage); no storage = nothing is saved.
+            Attachments::store($e, $proof, $by);
+            ActivityLogger::log('payroll.delivered', $run, "تسليم راتب {$line->user?->name} ({$line->net()} USD) ".config("payroll.payment_methods.{$line->payment_method}"));
+            self::closeIfDone($run, $by);
         });
-        // Each person gets their payslip by email (when switched on); a mail problem never undoes the payment.
-        Payslips::sendOnPay($run->fresh());
     }
 
-    /** Undo a payment entered by mistake: its expenses are cancelled and the advance deductions removed. */
-    public static function unpay(PayrollRun $run, User $by, string $reason): void
+    /** Undo a handover entered by mistake: its expense is cancelled (the proof stays on it) and the advance deductions removed. */
+    public static function undeliver(PayrollLine $line, User $by, string $reason): void
     {
-        self::assertStatus($run, ['paid']);
-        DB::transaction(function () use ($run, $by, $reason) {
-            foreach ($run->expenses()->where('status', 'approved')->get() as $e) {
+        $run = $line->run;
+        self::assertStatus($run, ['approved', 'paid']);
+        if (! $line->isDelivered()) {
+            throw ValidationException::withMessages(['line' => 'لم يُسلَّم هذا الراتب بعد.']);
+        }
+        DB::transaction(function () use ($line, $run, $by, $reason) {
+            if ($e = $line->expense()->where('status', 'approved')->first()) {
                 $e->forceFill(['status' => 'cancelled', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $reason])->save();
-                ActivityLogger::log('finance.expense_cancelled', $e, "إلغاء المصروف {$e->number} مع التراجع عن صرف {$run->label()}");
+                ActivityLogger::log('finance.expense_cancelled', $e, "إلغاء المصروف {$e->number} مع التراجع عن تسليم راتب");
             }
-            AdvanceReturn::whereIn('payroll_item_id', PayrollItem::whereIn('payroll_line_id', $run->lines()->select('id'))->select('id'))->delete();
-            $run->forceFill(['status' => 'approved', 'paid_by' => null, 'paid_at' => null, 'paid_on' => null])->save();
-            ActivityLogger::log('payroll.unpaid', $run, "التراجع عن صرف {$run->label()}: $reason");
+            AdvanceReturn::whereIn('payroll_item_id', $line->items()->select('id'))->delete();
+            $line->forceFill(['delivered_on' => null, 'delivered_at' => null, 'delivered_by' => null, 'expense_id' => null])->save();
+            if ($run->status === 'paid') {
+                $run->forceFill(['status' => 'approved', 'paid_by' => null, 'paid_at' => null, 'paid_on' => null])->save();
+            }
+            ActivityLogger::log('payroll.undelivered', $run, "التراجع عن تسليم راتب {$line->user?->name}: $reason");
         });
+    }
+
+    /** Paid once nobody is left to hand over to. */
+    private static function closeIfDone(PayrollRun $run, User $by): void
+    {
+        $lines = $run->lines()->with('items')->get();
+        if ($lines->contains(fn (PayrollLine $l) => $l->awaitsDelivery())) {
+            return;
+        }
+        $run->forceFill(['status' => 'paid', 'paid_by' => $by->id, 'paid_at' => now(), 'paid_on' => $lines->max('delivered_on') ?? today()])->save();
+        ActivityLogger::log('payroll.paid', $run, "اكتمل تسليم {$run->label()}: ".number_format(self::totals($run)['net'], 2).' USD');
+    }
+
+    /** Handover progress of a run. @return array{done: int, total: int, delivered: float} */
+    public static function delivery(PayrollRun $run): array
+    {
+        $run->loadMissing('lines.items');
+        $due = $run->lines->filter(fn (PayrollLine $l) => $l->net() > 0);
+
+        return [
+            'done' => $due->filter->isDelivered()->count(),
+            'total' => $due->count(),
+            'delivered' => round($due->filter->isDelivered()->sum(fn ($l) => $l->net()), 2),
+        ];
+    }
+
+    /** A month is closed once its payroll is approved: attendance and leave in it no longer change. */
+    public static function monthClosed(CarbonInterface|string $date): bool
+    {
+        return PayrollRun::whereDate('period', Carbon::parse($date)->startOfMonth())->whereIn('status', ['approved', 'paid'])->exists();
+    }
+
+    public static function assertMonthOpen(CarbonInterface|string $date, string $field = 'date'): void
+    {
+        if (self::monthClosed($date)) {
+            throw ValidationException::withMessages([$field => 'اعتُمد كشف رواتب '.Carbon::parse($date)->format('Y-m').' فأُقفل الشهر: لا تعديل على حضوره وإجازاته إلا بإعادة الكشف إلى مسودة.']);
+        }
     }
 
     public static function delete(PayrollRun $run): void
