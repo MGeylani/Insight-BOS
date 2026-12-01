@@ -37,11 +37,14 @@ class LoginController extends Controller
 
         LoginThrottle::ensureCanTry($data['email'], $request->ip());
 
+        $provider = Auth::guard('web')->getProvider();
         $user = User::where('email', $data['email'])->first();
-        if (! $user || ! Auth::guard('web')->getProvider()->validateCredentials($user, ['password' => $data['password']])) {
+        if (! $user || ! $provider->validateCredentials($user, ['password' => $data['password']])) {
             LoginThrottle::failed($data['email'], $request->ip());
             throw ValidationException::withMessages(['email' => 'البريد الإلكتروني أو كلمة المرور غير صحيحة.']);
         }
+        // As Auth::attempt() would: a password hashed with old settings is re-hashed now.
+        $provider->rehashPasswordIfRequired($user, ['password' => $data['password']]);
 
         LoginThrottle::succeeded($data['email'], $request->ip());
 

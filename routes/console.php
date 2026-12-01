@@ -221,6 +221,48 @@ Artisan::command('reports:client-monthly {month? : YYYY-MM (default: last month)
 \Illuminate\Support\Facades\Schedule::command('queue:work --stop-when-empty --max-time=50 --tries=3 --sleep=1')
     ->everyMinute()->withoutOverlapping(5)->name('queue:work');
 
+// Phase 11: accounts for the k6 load test (scripts/load/bos.js) on the TEST site, removed afterwards with --remove.
+// Refuses the real production domain. They can use tasks and chat only; their tasks go to the internal client.
+Artisan::command('bos:load-users {count=30} {--password=} {--remove}', function () {
+    if (str_contains((string) config('app.url'), 'bos.insightpromedia.com')) {
+        $this->error('لا يُشغَّل على الإنتاج (bos.insightpromedia.com). استعمل موقع الاختبار.');
+
+        return 1;
+    }
+    $emails = fn () => \App\Models\User::where('email', 'like', 'load%@load.test');
+    if ($this->option('remove')) {
+        $ids = $emails()->pluck('id');
+        \App\Models\Task::whereIn('created_by', $ids)->get()->each->delete();
+        \App\Models\ChannelMember::whereIn('user_id', $ids)->delete();
+        $emails()->get()->each(function ($u) {
+            $u->grants()->delete();
+            $u->forceFill(['is_active' => false])->save();
+            $u->delete();
+        });
+        $this->info("Removed {$ids->count()} load-test accounts and their tasks.");
+
+        return 0;
+    }
+    $password = (string) $this->option('password');
+    if (strlen($password) < 10) {
+        $this->error('حدّد --password بعشرة أحرف على الأقل.');
+
+        return 1;
+    }
+    $internal = \App\Services\Tasks\TaskLists::internalClient();
+    $list = \App\Services\Tasks\TaskLists::defaultFor($internal, null);
+    for ($i = 1; $i <= (int) $this->argument('count'); $i++) {
+        $u = \App\Models\User::withTrashed()->firstOrNew(['email' => "load$i@load.test"]);
+        $u->fill(['name' => "اختبار حمل $i", 'password' => $password, 'is_active' => true])->save();
+        $u->deleted_at && $u->restore();
+        $u->syncPermissions(['tasks.view' => 'own', 'tasks.create' => 'all', 'tasks.edit' => 'own', 'comms.view' => 'all']);
+    }
+    \App\Services\Comms\Chat::syncAuto(true);
+    $channel = \App\Models\Channel::where('type', 'general')->value('id');
+    $this->info("Ready: load1..load{$this->argument('count')}@load.test, list {$list->id}, general channel {$channel}.");
+    $this->line("k6 run -e BASE_URL=https://test.insightpromedia.com -e PASSWORD=… -e LIST_ID={$list->id} -e CHANNEL_ID={$channel} scripts/load/bos.js");
+})->purpose('Create or remove the k6 load-test accounts (test site only)');
+
 // Phase 11: about a year of agency data in a NON-production database, to measure pages and queries (docs/DEPLOY.md ← «الأداء»).
 Artisan::command('bos:volume {--scale=1 : 0.1 for a quick run, 2 for two years\' worth} {--fresh : migrate:fresh first}', function () {
     if (app()->environment('production')) {
