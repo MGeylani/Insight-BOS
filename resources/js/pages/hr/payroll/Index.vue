@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
-import { Plus, Settings2 } from '@lucide/vue';
+import { Plus, Settings2, PieChart } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -29,6 +29,7 @@ const switches = [
     ['deduct_unpaid_leave', 'خصم الإجازة بدون أجر', 'أيام العمل في إجازة معتمدة من نوع غير مدفوع. العطلة بين يومين غير مدفوعين تُحتسب أيضاً.'],
     ['deduct_lateness', 'خصم التأخير', 'دقائق التأخير في الوصول والخروج المبكر بأجر الدقيقة. إن كان «خصم التأخير من رصيد الإذن» مفعّلاً في إعدادات الدوام، يُعفى ما يغطيه رصيد الشهر.'],
     ['advance_requests', 'السماح للموظفين بطلب سلفة', 'معطّل: المالية تسجّل السلف لأي موظف من «السلف والعهد».'],
+    ['email_payslips', 'إرسال القسائم بالبريد عند الصرف', 'كل موظف تصله قسيمته PDF. تبقى في «حضوري وإجازاتي ← قسائمي» في كل حال، ويمكن الإرسال يدوياً من صفحة الكشف.'],
 ];
 const accountName = (id) => props.accounts.find((a) => a.id === id)?.name ?? '—';
 </script>
@@ -37,6 +38,7 @@ const accountName = (id) => props.accounts.find((a) => a.id === id)?.name ?? '�
     <AppLayout title="الرواتب">
         <PageHeader title="الرواتب" subtitle="كشف شهري بالدولار يُصرف بداية الشهر التالي: مسودة ← اعتماد ← صرف، ويُسجَّل مصروفاً في المالية تلقائياً.">
             <template #actions>
+                <Btn href="/hr/payroll/report" variant="secondary"><PieChart class="size-4" /> تقرير التكلفة</Btn>
                 <Btn v-if="can.settings" variant="secondary" @click="editing = true"><Settings2 class="size-4" /> الإعدادات</Btn>
                 <Btn v-if="can.prepare && months.length" @click="creating = true"><Plus class="size-4" /> إعداد كشف</Btn>
             </template>

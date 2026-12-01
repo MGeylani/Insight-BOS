@@ -11,12 +11,12 @@ class PayrollLine extends Model
 {
     protected $fillable = [
         'payroll_run_id', 'user_id', 'employee_id', 'department_id', 'job_title', 'base_salary', 'allowances', 'pay_currency', 'fx_rate',
-        'work_days', 'employed_days', 'day_rate', 'day_minutes', 'payment_method', 'account_id', 'payout', 'note',
+        'work_days', 'employed_days', 'day_rate', 'day_minutes', 'payment_method', 'account_id', 'payout', 'note', 'payslip_sent_at',
     ];
 
     protected function casts(): array
     {
-        return ['base_salary' => 'decimal:2', 'allowances' => 'decimal:2', 'fx_rate' => 'decimal:6', 'day_rate' => 'decimal:4'];
+        return ['base_salary' => 'decimal:2', 'allowances' => 'decimal:2', 'fx_rate' => 'decimal:6', 'day_rate' => 'decimal:4', 'payslip_sent_at' => 'datetime'];
     }
 
     public function run(): BelongsTo
@@ -62,5 +62,11 @@ class PayrollLine extends Model
     public function net(): float
     {
         return round($this->earnings() - $this->deductions(), 2);
+    }
+
+    /** What the person cost the company this month: earnings less salary deductions (advance instalments are repayments, not savings). */
+    public function cost(): float
+    {
+        return round($this->earnings() - (float) $this->items->where('direction', 'deduction')->where('kind', '!=', 'advance')->sum('amount'), 2);
     }
 }

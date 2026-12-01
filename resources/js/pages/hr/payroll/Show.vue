@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { ChevronDown, RefreshCw, Send, CheckCircle2, Undo2, Banknote, Trash2, Plus, Pencil, RotateCcw, Gift, MinusCircle } from '@lucide/vue';
+import { ChevronDown, RefreshCw, Send, CheckCircle2, Undo2, Banknote, Trash2, Plus, Pencil, RotateCcw, Gift, MinusCircle, FileText, Mail } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -30,6 +30,11 @@ const opts = { preserveScroll: true };
 // Workflow
 const post = (path, msg) => (!msg || confirm(msg)) && router.post(`/hr/payroll/${props.run.id}/${path}`, {}, opts);
 const destroy = () => confirm('حذف مسودة الكشف؟') && router.delete(`/hr/payroll/${props.run.id}`);
+// Payslips: PDF per person; by email once paid (everyone, or one person).
+const paid = computed(() => props.run.status === 'paid');
+const canMail = computed(() => paid.value && (props.can.prepare || props.can.pay));
+const sendSlips = (l = null) => confirm(l ? `إرسال قسيمة ${l.user?.name} إلى بريده؟` : 'إرسال قسيمة كل موظف إلى بريده؟')
+    && router.post(`/hr/payroll/${props.run.id}/payslips`, l ? { user_id: l.user_id } : {}, opts);
 const noteFor = ref(null); // 'reopen' | 'unpay'
 const noteForm = useForm({ note: '' });
 const sendNote = () => noteForm.post(`/hr/payroll/${props.run.id}/${noteFor.value}`, { ...opts, onSuccess: () => { noteFor.value = null; noteForm.reset(); } });
@@ -84,6 +89,7 @@ const detail = (i) => {
                     <Btn v-if="run.status === 'review'" @click="post('approve', 'اعتماد الكشف؟')"><CheckCircle2 class="size-4" /> اعتماد</Btn>
                 </template>
                 <Btn v-if="can.pay && run.status === 'approved'" @click="openPay"><Banknote class="size-4" /> صرف الرواتب</Btn>
+                <Btn v-if="canMail" variant="secondary" @click="sendSlips()"><Mail class="size-4" /> إرسال القسائم بالبريد</Btn>
                 <Btn v-if="can.pay && run.status === 'paid'" variant="secondary" @click="noteFor = 'unpay'"><Undo2 class="size-4" /> التراجع عن الصرف</Btn>
             </template>
         </PageHeader>
@@ -144,6 +150,11 @@ const detail = (i) => {
                                             <div class="flex justify-between"><dt>أيام العمل في الشهر</dt><dd class="num">{{ l.work_days }}</dd></div>
                                             <div class="flex justify-between"><dt>أجر اليوم (÷ 30)</dt><dd class="num">{{ money(l.day_rate) }}</dd></div>
                                             <div class="flex justify-between gap-3"><dt>الحساب / المحفظة</dt><dd class="text-end">{{ l.payout ?? '— غير مسجّل في الملف' }}</dd></div>
+                                            <div class="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
+                                                <a :href="`/hr/payroll/lines/${l.id}/pdf`" target="_blank" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-brand hover:bg-white"><FileText class="size-3.5" /> القسيمة PDF{{ paid ? '' : ' (غير نهائية)' }}</a>
+                                                <button v-if="canMail" type="button" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-brand hover:bg-white" @click="sendSlips(l)"><Mail class="size-3.5" /> إرسال بالبريد</button>
+                                            </div>
+                                            <p v-if="l.payslip_sent_at" class="text-slate-500">أُرسلت القسيمة {{ formatDateTime(l.payslip_sent_at) }}</p>
                                         </dl>
                                     </div>
                                 </td>

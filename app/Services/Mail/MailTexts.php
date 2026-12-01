@@ -183,6 +183,7 @@ class MailTexts
             'client.invoice' => ['items' => [['title' => 'المبلغ', 'meta' => '1,250.00 USD'], ['title' => 'تاريخ الاستحقاق', 'meta' => '2026-12-15']], 'after' => ['المستند مرفق بصيغة PDF.'], 'signature' => $by],
             'client.quote' => ['items' => [['title' => 'الإجمالي', 'meta' => '1,250.00 USD'], ['title' => 'صالح حتى', 'meta' => '2026-12-31']], 'after' => ['المستند مرفق بصيغة PDF.'], 'signature' => $by],
             'client.contract', 'client.contract_sign' => ['items' => [['title' => 'العقد', 'meta' => 'إدارة التسويق الرقمي 2027'], ['title' => 'القيمة', 'meta' => '12,000.00 USD']], 'after' => ['المستند مرفق بصيغة PDF.'], 'signature' => $by],
+            'hr.payslip' => ['button' => ['label' => 'قسائمي في Insight BOS', 'url' => $url.'/self/payslips'], 'after' => ['القسيمة مرفقة بصيغة PDF.']],
             'client.statement' => ['items' => [['title' => 'الفترة', 'meta' => 'من 2026-01-01 إلى 2026-11-30'], ['title' => 'الرصيد المستحق', 'meta' => '2,400.00 USD']], 'after' => ['الكشف مرفق بصيغة PDF.'], 'signature' => $by],
             default => [],
         };
