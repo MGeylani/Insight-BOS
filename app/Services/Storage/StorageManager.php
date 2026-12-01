@@ -84,6 +84,10 @@ class StorageManager
             // Deliverables: «التسليمات» inside the project's folder.
             $owner instanceof Deliverable => self::remember($c, "project:{$owner->project_id}:deliverables", fn () => self::path($driver,
                 self::folderFor($c, $owner->project), ['التسليمات'])),
+            // Proofs of payment (vendor payments, advances, reimbursements): «سندات الصرف/<YYYY-MM>» under the BOS root.
+            $owner instanceof \App\Models\VendorPayment, $owner instanceof \App\Models\Advance, $owner instanceof \App\Models\Reimbursement
+                => self::remember($c, 'payouts:'.$owner->date->format('Y-m'), fn () => self::path($driver,
+                    self::root($c, $driver), ['سندات الصرف', $owner->date->format('Y-m')])),
             default => throw new StorageException('لا يوجد مجلد تخزين لهذا النوع من السجلات.'),
         };
     }
