@@ -58,6 +58,9 @@ class ProjectController extends Controller
 
         $visible = fn () => Project::visibleTo($user);
         $seeBudget = $this->canSeeBudget($user);
+        // Progress of the page's projects in three queries, not two per project (milestones keep their eager load).
+        $page = $projects->getCollection();
+        Project::loadProgress($page->filter(fn (Project $p) => $p->milestones->isEmpty()));
 
         return Inertia::render('projects/Index', [
             'projects' => $projects->through(fn (Project $p) => $this->row($p, $seeBudget)),

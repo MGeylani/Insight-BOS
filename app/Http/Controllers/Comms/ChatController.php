@@ -112,16 +112,22 @@ class ChatController extends Controller
         $after = $request->integer('after');
         $since = $request->date('since') ?? now()->subMinute();
         $now = now();
-        $rows = Chat::query($channel)->where(fn ($q) => $q->where('id', '>', $after)->orWhere('updated_at', '>=', $since)->orWhere('deleted_at', '>=', $since))
-            ->oldest('id')->limit(200)->get();
+        // Two index lookups instead of one OR over the channel (that scanned it on every poll, every 4 s, per person):
+        // new messages by id, and edits / reactions / deletions by updated_at (deleting also sets updated_at).
+        $base = fn () => \App\Models\Message::withTrashed()->where('channel_id', $channel->id);
+        $ids = $base()->where('id', '>', $after)->orderBy('id')->limit(200)->pluck('id')
+            ->merge($base()->where('updated_at', '>=', $since)->limit(200)->pluck('id'))->unique();
+        $rows = $ids->isEmpty() ? collect() : Chat::query($channel)->whereIn('id', $ids)->oldest('id')->limit(200)->get();
         if ($request->boolean('read') && Chat::member($channel, $user)) {
             Chat::markRead($channel, $user);
         }
 
+        $counts = Chat::unreadCounts($user); // once, for both the list and the total
+
         return response()->json([
             'messages' => Chat::payload($rows, $user),
-            'unread' => (object) Chat::unreadCounts($user),
-            'total' => Chat::unreadTotal($user),
+            'unread' => (object) $counts,
+            'total' => Chat::unreadTotal($user, $counts),
             'now' => $now->toIso8601String(),
         ]);
     }

@@ -239,7 +239,14 @@ class Attachments
         ]);
         $a->status = 'pending';
         ActivityLogger::log('files.uploaded', $owner, "رفع الملف: {$a->name}");
-        self::attempt($a);
+        // A large file goes up in the background (the page comes back at once, «قيد الرفع» until done);
+        // small ones are sent now. With QUEUE_CONNECTION=sync (tests, or no queue) both run now.
+        if ($a->size > config('ops.background_upload_mb', 5) * 1024 * 1024 && config('queue.default') !== 'sync') {
+            $a->save();
+            \App\Jobs\UploadAttachment::dispatch($a->id)->afterCommit();
+        } else {
+            self::attempt($a);
+        }
 
         return $a;
     }

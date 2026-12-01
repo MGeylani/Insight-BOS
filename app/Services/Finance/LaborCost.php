@@ -4,6 +4,9 @@ namespace App\Services\Finance;
 
 use App\Models\Employee;
 use App\Models\TimeEntry;
+use App\Support\Sql;
+use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 /**
@@ -15,45 +18,53 @@ use Illuminate\Support\Collection;
 class LaborCost
 {
     /**
-     * @param  Collection<int, TimeEntry>  $entries  finished entries (user_id, started_at, minutes, cost_rate)
-     * @return \Closure(TimeEntry): float  cost of one entry in USD
+     * @param  Collection<int, TimeEntry|object>  $entries  finished entries (user_id, started_at, minutes, cost_rate): models or plain rows
+     * @return \Closure(TimeEntry|object): float  cost of one entry in USD
      */
     public static function coster(Collection $entries): \Closure
     {
-        $fallback = fn (TimeEntry $t) => $t->cost_rate !== null ? $t->minutes * (float) $t->cost_rate / 60 : 0.0;
+        // Stored values, not model attributes: reading a cast attribute (started_at as a date) tens of thousands
+        // of times costs more than the arithmetic. Works on models and on plain rows alike.
+        $raw = fn (object $t, string $k) => $t instanceof Model ? ($t->getAttributes()[$k] ?? null) : ($t->$k ?? null);
+        $fallback = function (object $t) use ($raw) {
+            $rate = $raw($t, 'cost_rate');
+
+            return $rate !== null ? (int) $raw($t, 'minutes') * (float) $rate / 60 : 0.0;
+        };
         if ($entries->isEmpty()) {
             return $fallback;
         }
-        $salaries = Employee::withTrashed()->whereIn('user_id', $entries->pluck('user_id')->unique())->where('pay_type', 'monthly')
+        $salaries = Employee::withTrashed()->whereIn('user_id', $entries->map(fn ($t) => $raw($t, 'user_id'))->unique())->where('pay_type', 'monthly')
             ->whereNotNull('base_salary')->get(['user_id', 'base_salary', 'allowances', 'pay_currency'])->keyBy('user_id');
         if ($salaries->isEmpty()) {
             return $fallback;
         }
-        $from = $entries->min('started_at')->copy()->startOfMonth();
-        $to = $entries->max('started_at')->copy()->endOfMonth();
-        // Every finished minute those people logged in the months involved (not only the entries being costed).
-        $logged = [];
-        TimeEntry::whereIn('user_id', $salaries->keys())->whereNotNull('ended_at')->whereBetween('started_at', [$from, $to])
-            ->get(['user_id', 'started_at', 'minutes'])->each(function (TimeEntry $t) use (&$logged) {
-                $k = $t->user_id.'|'.$t->started_at->format('Y-m');
-                $logged[$k] = ($logged[$k] ?? 0) + (int) $t->minutes;
-            });
+        $starts = $entries->map(fn ($t) => (string) $raw($t, 'started_at'));
+        $from = Carbon::parse($starts->min())->startOfMonth();
+        $to = Carbon::parse($starts->max())->endOfMonth();
+        // Every finished minute those people logged in the months involved (not only the entries being costed),
+        // summed per person and month by the database.
+        $month = Sql::month('started_at');
+        $logged = TimeEntry::whereIn('user_id', $salaries->keys())->whereNotNull('ended_at')->whereBetween('started_at', [$from, $to])
+            ->toBase()->selectRaw("user_id, $month as ym, sum(minutes) as m")->groupByRaw("user_id, $month")->get()
+            ->mapWithKeys(fn ($r) => [$r->user_id.'|'.$r->ym => (int) $r->m])->all();
         $perMinute = [];
 
-        return function (TimeEntry $t) use (&$perMinute, $salaries, $logged, $fallback) {
-            $s = $salaries->get($t->user_id);
-            $k = $t->user_id.'|'.$t->started_at->format('Y-m');
+        return function (object $t) use (&$perMinute, $salaries, $logged, $fallback, $raw) {
+            $user = $raw($t, 'user_id');
+            $s = $salaries->get($user);
+            $k = $user.'|'.substr((string) $raw($t, 'started_at'), 0, 7);
             if (! $s || empty($logged[$k])) {
                 return $fallback($t);
             }
             if (! isset($perMinute[$k])) {
                 $month = (float) $s->base_salary + (float) $s->allowances;
                 $rate = ($s->pay_currency ?: 'USD') === 'USD' ? 1.0
-                    : (float) (\App\Services\ExchangeRates::rateFor($s->pay_currency, $t->started_at->copy()->endOfMonth()->min(today()))['rate'] ?? 1.0);
+                    : (float) (\App\Services\ExchangeRates::rateFor($s->pay_currency, Carbon::parse(substr($k, -7).'-01')->endOfMonth()->min(today()))['rate'] ?? 1.0);
                 $perMinute[$k] = $month / max($rate, 0.000001) / $logged[$k];
             }
 
-            return $t->minutes * $perMinute[$k];
+            return (int) $raw($t, 'minutes') * $perMinute[$k];
         };
     }
 
@@ -62,7 +73,7 @@ class LaborCost
     {
         $cost = self::coster($entries);
 
-        return round($entries->sum(fn (TimeEntry $t) => $cost($t)), 2);
+        return round($entries->sum(fn (object $t) => $cost($t)), 2);
     }
 
     /** Does the period reach into the month still running (so its hours are not final)? */

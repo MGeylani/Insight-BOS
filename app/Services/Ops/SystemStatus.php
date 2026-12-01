@@ -79,6 +79,14 @@ class SystemStatus
                 : "أُرسل {$mail['sent_24h']} في آخر 24 ساعة، بالانتظار {$mail['pending']}، فشل {$mail['failed']}."
                     .($stuck ? ' رسائل تنتظر أكثر من 10 دقائق: تحقق من الـ Scheduler أو إعداد SMTP.' : '')
                     .($mail['failed'] ? ' أعد إرسال الفاشل من القائمة أدناه بعد إصلاح السبب.' : ''));
+        $slow = Performance::slowRequests();
+        $add($slow['count_24h'] > 10 ? 'bad' : ($slow['count_24h'] ? 'warn' : 'ok'), 'الأداء',
+            $slow['count_24h'] ? "{$slow['count_24h']} طلباً تجاوز ".round(config('ops.slow_request_ms') / 1000, 1).' ثانية في آخر 24 ساعة (القائمة أدناه، والتفاصيل في storage/logs/slow.log).'
+                : 'لا طلبات بطيئة في آخر 24 ساعة.');
+        $queue = Performance::queue();
+        $add($queue['failed_24h'] ? 'bad' : (($queue['oldest_minutes'] ?? 0) > 10 ? 'warn' : 'ok'), 'الطابور (الأعمال في الخلفية)',
+            ($queue['pending'] ? "بالانتظار {$queue['pending']}".(($queue['oldest_minutes'] ?? 0) > 10 ? "، أقدمها منذ {$queue['oldest_minutes']} دقيقة: تحقق من الـ Scheduler" : '').'. ' : 'لا أعمال بالانتظار. ')
+                .($queue['failed'] ? "فشل {$queue['failed']} (آخرها: {$queue['last_failure']})." : ''));
         if ((string) env('ADMIN_PASSWORD', '') !== '') {
             $add('warn', 'كلمة مرور المدير في .env', 'احذف ADMIN_PASSWORD من ملف .env بعد أول دخول.');
         }
@@ -111,6 +119,7 @@ class SystemStatus
             ])->all(),
             'backup_settings' => ['keep_days' => (int) config('ops.backup_keep_days'), 'encrypted' => (string) config('ops.backup_password') !== '', 'with_env' => (bool) config('ops.backup_env')],
             'errors' => $errors,
+            'performance' => ['slow' => $slow, 'queue' => $queue, 'threshold_ms' => (int) config('ops.slow_request_ms')],
         ];
     }
 

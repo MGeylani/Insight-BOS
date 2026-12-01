@@ -41,11 +41,24 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Settings and the base currency are remembered per process; a new app (each test, each queue run) starts clean.
+        \App\Models\Setting::flushMemo();
+        \App\Services\ExchangeRates::flush();
+        // Request timing and slow queries for «حالة النظام» (phase 11).
+        \App\Services\Ops\Performance::listen();
+
         // The status page shows how each scheduled command last went.
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskFinished::class,
             fn ($e) => \App\Services\Ops\SystemStatus::recordTask((string) $e->task->command, $e->task->exitCode, $e->runtime));
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskFailed::class,
             fn ($e) => \App\Services\Ops\SystemStatus::recordTask((string) $e->task->command, 1, null, $e->exception->getMessage()));
+
+        // The cached management cards on the dashboard follow the records they are built from.
+        foreach ([Invoice::class, Payment::class, Expense::class, Project::class, \App\Models\TimeEntry::class, \App\Models\PaymentAllocation::class,
+            \App\Models\Task::class, \App\Models\AttendanceSession::class, \App\Models\LeaveRequest::class] as $model) {
+            $model::saved(fn () => \App\Services\Dashboard\Widgets::bump());
+            $model::deleted(fn () => \App\Services\Dashboard\Widgets::bump());
+        }
 
         // Every catalog permission ("module.action") is usable with Gate / can: middleware.
         Gate::before(function (User $user, string $ability) {
