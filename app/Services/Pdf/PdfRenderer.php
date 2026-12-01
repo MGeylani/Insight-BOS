@@ -21,7 +21,7 @@ class PdfRenderer
     }
 
     /**
-     * @param  array{title?: string, author?: string, watermark?: string|null, footer?: string|null}  $opts
+     * @param  array{title?: string, author?: string, watermark?: string|null, footer?: string|null, landscape?: bool}  $opts
      */
     public function render(string $html, array $opts = []): string
     {
@@ -34,7 +34,7 @@ class PdfRenderer
 
         $mpdf = new Mpdf([
             'mode' => 'utf-8',
-            'format' => 'A4',
+            'format' => ! empty($opts['landscape']) ? 'A4-L' : 'A4',
             'margin_top' => 14,
             'margin_bottom' => 22,
             'margin_left' => 14,

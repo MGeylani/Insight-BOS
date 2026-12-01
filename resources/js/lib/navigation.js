@@ -63,7 +63,7 @@ export const navigation = [
         items: [
             { label: 'دليل الاستخدام', href: '/help', icon: LifeBuoy },
             { label: 'التحقق من وثيقة', href: '/verify', match: '/verify', icon: ShieldCheck, flag: 'can_verify' },
-            { label: 'التقارير', icon: BarChart3, perm: 'reports.view', soon: true },
+            { label: 'التقارير', href: '/reports', match: '/reports', icon: BarChart3, perm: 'reports.view' },
             {
                 label: 'الإعدادات', href: '/settings', match: ['/settings', '/admin'], icon: Settings, side: true,
                 perm: ['users.view', 'users.manage', 'audit.view', 'settings.manage', 'settings.exchange_rates', 'settings.storage'],
