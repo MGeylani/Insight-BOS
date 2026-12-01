@@ -14,6 +14,7 @@ import ChatComposer from '@/components/comms/ChatComposer.vue';
 import { json } from '@/lib/http';
 import { live } from '@/lib/live';
 import { useAuth } from '@/lib/auth';
+import { adaptivePoll } from '@/lib/adaptivePoll';
 
 const props = defineProps({
     channel: Object, messages: Array, hasMore: Boolean, lastRead: Number, focus: Number, thread: Number,
@@ -109,23 +110,20 @@ function upsert(m) {
     if (m.user?.id === user.value.id || atBottom.value) toBottom(true);
     else fresh.value++;
 }
-const sent = (m) => { newMarker.value = null; upsert(m); toBottom(true); };
+const sent = (m) => { newMarker.value = null; upsert(m); toBottom(true); poller?.activity(); };
 
 let since = props.now;
-let timer;
-let polling = false;
+// 4 s while the conversation is moving, slowing to 10 then 20 s when it is quiet (lib/adaptivePoll.js).
 async function poll() {
-    if (document.hidden || polling) return;
-    polling = true;
-    try {
-        const r = await json('GET', `/chat/${props.channel.id}/poll?after=${maxId()}&since=${encodeURIComponent(since)}&read=${atBottom.value ? 1 : 0}`);
-        since = r.now;
-        r.messages.forEach(upsert);
-        unread.value = { ...Object.fromEntries(Object.keys(unread.value).map((k) => [k, 0])), ...r.unread };
-        live.chat_unread = r.total;
-    } catch { /* offline */ }
-    polling = false;
+    const r = await json('GET', `/chat/${props.channel.id}/poll?after=${maxId()}&since=${encodeURIComponent(since)}&read=${atBottom.value ? 1 : 0}`);
+    since = r.now;
+    r.messages.forEach(upsert);
+    unread.value = { ...Object.fromEntries(Object.keys(unread.value).map((k) => [k, 0])), ...r.unread };
+    live.chat_unread = r.total;
+    return r.messages.length;
 }
+const poller = adaptivePoll(poll);
+const wake = () => poller.activity();
 
 // ------------------------------------------------------------ thread panel
 const threadRoot = ref(null);
@@ -215,11 +213,18 @@ onMounted(() => {
     if (props.focus) scrollToMessage(props.focus);
     else toBottom();
     if (props.thread) openThread(list.value.find((m) => m.id === props.thread) ?? { id: props.thread }, props.focus);
-    timer = setInterval(poll, 4000);
-    document.addEventListener('visibilitychange', poll);
+    poller.start();
+    // Typing or clicking in the chat brings polling back to full speed.
+    frame.value?.addEventListener('keydown', wake);
+    frame.value?.addEventListener('pointerdown', wake);
     live.chat_unread = null;
 });
-onBeforeUnmount(() => { window.removeEventListener('resize', fit); clearInterval(timer); document.removeEventListener('visibilitychange', poll); });
+onBeforeUnmount(() => {
+    window.removeEventListener('resize', fit);
+    poller.stop();
+    frame.value?.removeEventListener('keydown', wake);
+    frame.value?.removeEventListener('pointerdown', wake);
+});
 </script>
 
 <template>

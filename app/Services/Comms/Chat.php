@@ -179,14 +179,14 @@ class Chat
     }
 
     /** Sidebar badge: unread messages in channels that are not muted. */
-    public static function unreadTotal(User $user): int
+    public static function unreadTotal(User $user, ?array $counts = null): int
     {
         if (! self::canUse($user)) {
             return 0;
         }
         $muted = ChannelMember::where('user_id', $user->id)->where('muted', true)->pluck('channel_id')->all();
 
-        return array_sum(array_diff_key(self::unreadCounts($user), array_flip($muted)));
+        return array_sum(array_diff_key($counts ?? self::unreadCounts($user), array_flip($muted)));
     }
 
     /** Public channels the user can join. @return list<array<string, mixed>> */

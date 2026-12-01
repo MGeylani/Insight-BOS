@@ -96,6 +96,32 @@ const retry = (m) => router.post(`/settings/system/mail/${m.id}/retry`, {}, { pr
                     </div>
                 </div>
 
+                <div v-if="status.performance" class="card overflow-hidden">
+                    <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-3">
+                        <h2 class="me-auto font-semibold text-navy">الأداء والطابور</h2>
+                        <span class="text-xs text-slate-500">
+                            أبطأ من <span class="num">{{ (status.performance.threshold_ms / 1000).toFixed(1) }}</span> ث في 24 ساعة: <span class="num">{{ status.performance.slow.count_24h }}</span> ·
+                            في الطابور <span class="num">{{ status.performance.queue.pending }}</span> · فشل <span class="num">{{ status.performance.queue.failed }}</span>
+                        </span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table v-if="status.performance.slow.recent.length" class="tbl">
+                            <thead><tr><th>الوقت</th><th>الصفحة</th><th class="text-center">المدة</th><th class="text-center">الاستعلامات</th><th>أبطأ استعلام</th></tr></thead>
+                            <tbody>
+                                <tr v-for="(r, i) in status.performance.slow.recent" :key="i">
+                                    <td class="num whitespace-nowrap text-xs text-slate-500">{{ formatDateTime(r.at) }}</td>
+                                    <td class="text-xs" dir="ltr"><span class="text-slate-400">{{ r.method }}</span> {{ r.path }} <span class="text-slate-400">{{ r.status }}</span></td>
+                                    <td class="num text-center">{{ (r.ms / 1000).toFixed(1) }} ث</td>
+                                    <td class="num text-center">{{ r.queries }}</td>
+                                    <td class="max-w-xs truncate text-xs text-slate-500" dir="ltr" :title="r.slowest"><span class="num">{{ r.slowest_ms }}ms</span> {{ r.slowest }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p v-else class="px-5 py-6 text-sm text-slate-500">لا طلبات بطيئة مسجّلة.</p>
+                    </div>
+                    <p v-if="status.performance.queue.last_failure" class="border-t border-slate-100 px-5 py-2.5 text-xs text-red-700" dir="ltr">{{ status.performance.queue.last_failure }}</p>
+                </div>
+
                 <div class="card overflow-hidden">
                     <h2 class="border-b border-slate-100 px-5 py-3 font-semibold text-navy">آخر الأخطاء <span class="num text-xs font-normal text-slate-500">({{ status.errors.count_24h }} في 24 ساعة)</span></h2>
                     <ul v-if="status.errors.recent.length" class="divide-y divide-slate-100 text-sm">

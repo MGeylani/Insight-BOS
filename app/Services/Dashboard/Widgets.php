@@ -3,6 +3,7 @@
 namespace App\Services\Dashboard;
 
 use App\Models\AssetMaintenance;
+use Illuminate\Support\Facades\Cache;
 use App\Models\AttendanceSession;
 use App\Models\ChangeRequest;
 use App\Models\Currency;
@@ -102,14 +103,37 @@ class Widgets
         ]])->save();
     }
 
+    /**
+     * Management cards that read a year of records, cached per person (their scope decides what they see).
+     * The key carries a version that any change to the records behind them bumps (AppServiceProvider), so a new
+     * invoice or payment shows at once; the minutes are a ceiling for everything else (rates, settings).
+     */
+    public const CACHED = ['finance' => 5, 'revenue_trend' => 10, 'projects' => 5, 'utilization' => 5];
+
     /** @return array<string, mixed>|null */
     public static function data(User $u, string $key): ?array
     {
         if (! self::allowed($u, $key)) {
             return null;
         }
+        $build = fn () => self::{'card'.str_replace('_', '', ucwords($key, '_'))}($u);
+        if (! isset(self::CACHED[$key])) {
+            return $build();
+        }
 
-        return self::{'card'.str_replace('_', '', ucwords($key, '_'))}($u);
+        return Cache::remember("dash.$key.{$u->id}.v".self::version(), now()->addMinutes(self::CACHED[$key]), $build);
+    }
+
+    public static function version(): int
+    {
+        return (int) Cache::get('dash.version', 1);
+    }
+
+    /** Something behind the management cards changed: the next request computes them again. */
+    public static function bump(): void
+    {
+        Cache::add('dash.version', 1);
+        Cache::increment('dash.version');
     }
 
     // ---------------------------------------------------------------- personal

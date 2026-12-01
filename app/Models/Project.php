@@ -103,11 +103,17 @@ class Project extends Model
      * Progress in percent: the average of the milestones' progress (each from its tasks, or done / not
      * done when it has none). Without milestones: completed top-level tasks / all. Null when neither exists.
      */
+    /** Top-level task counts set in bulk by lists (Project::loadProgress), so progress() needs no query. @var array{total: int, done: int}|null */
+    public ?array $taskCounts = null;
+
     public function progress(): ?int
     {
         $rows = $this->relationLoaded('milestones') ? $this->milestones : $this->milestones()->get();
         if ($rows->isNotEmpty()) {
             return (int) round($rows->sum(fn (ProjectMilestone $m) => $m->progress()) / $rows->count());
+        }
+        if ($this->taskCounts !== null) {
+            return $this->taskCounts['total'] === 0 ? null : (int) round($this->taskCounts['done'] / $this->taskCounts['total'] * 100);
         }
         $total = $this->tasks()->topLevel()->count();
         if ($total === 0) {
@@ -115,6 +121,28 @@ class Project extends Model
         }
 
         return (int) round($this->tasks()->topLevel()->whereNotNull('completed_at')->count() / $total * 100);
+    }
+
+    /**
+     * What progress() needs for many projects in three queries: milestones with their task counts, and top-level task counts.
+     *
+     * @param  \Illuminate\Support\Collection<int, Project>  $projects
+     */
+    public static function loadProgress($projects): void
+    {
+        $ids = $projects->pluck('id')->all();
+        if (! $ids) {
+            return;
+        }
+        $milestones = ProjectMilestone::whereIn('project_id', $ids)
+            ->withCount(['tasks as tasks_total', 'tasks as tasks_done' => fn ($q) => $q->whereNotNull('completed_at')])->get()->groupBy('project_id');
+        $counts = Task::query()->whereIn('project_id', $ids)->topLevel()
+            ->selectRaw('project_id, count(*) as total, sum(case when completed_at is not null then 1 else 0 end) as done')->groupBy('project_id')->get()->keyBy('project_id');
+        foreach ($projects as $p) {
+            $p->setRelation('milestones', $milestones->get($p->id, new \Illuminate\Database\Eloquent\Collection));
+            $c = $counts->get($p->id);
+            $p->taskCounts = ['total' => (int) ($c->total ?? 0), 'done' => (int) ($c->done ?? 0)];
+        }
     }
 
     public function budgetInBase(): ?float

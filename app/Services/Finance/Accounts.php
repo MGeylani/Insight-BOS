@@ -27,8 +27,20 @@ class Accounts
     public static function balance(Account $account, ?CarbonInterface $at = null): float
     {
         $to = $at?->toDateString();
+        // The same movements as movements(), summed by the database (no rows loaded).
+        $sum = fn ($q, string $col = 'amount') => (float) $q->when($to, fn ($q) => $q->whereDate('date', '<=', $to))->sum($col);
+        $acc = $account->id;
+        $in = $sum(Payment::posted()->where('account_id', $acc)->where('kind', 'receipt'))
+            + $sum(AccountTransfer::whereNull('reversed_at')->where('to_account_id', $acc), 'to_amount')
+            + $sum(AdvanceReturn::where('account_id', $acc)->whereHas('advance', fn ($q) => $q->posted()));
+        $out = $sum(Payment::posted()->where('account_id', $acc)->where('kind', '!=', 'receipt'))
+            + $sum(AccountTransfer::whereNull('reversed_at')->where('from_account_id', $acc))
+            + $sum(Expense::approved()->where('paid_by', 'account')->where('account_id', $acc))
+            + $sum(VendorPayment::posted()->where('account_id', $acc))
+            + $sum(Reimbursement::where('status', 'posted')->where('account_id', $acc))
+            + $sum(Advance::posted()->where('account_id', $acc));
 
-        return round((float) $account->opening_balance + self::movements($account, null, $to)->sum('amount'), 2);
+        return round((float) $account->opening_balance + $in - $out, 2);
     }
 
     /**

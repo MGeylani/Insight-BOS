@@ -69,7 +69,7 @@ class FinanceReports
         ['direct' => $direct, 'overhead' => $overhead] = $costs;
         $labor = $zero;
         foreach (self::timeEntries($from, $to) as $t) {
-            $m = $t->started_at->format('Y-m');
+            $m = substr((string) $t->started_at, 0, 7);
             if (isset($labor[$m]) && $t->cost_rate !== null) {
                 $labor[$m] = round($labor[$m] + $t->minutes * (float) $t->cost_rate / 60, 2);
             }
@@ -171,7 +171,7 @@ class FinanceReports
         $expenses->load('costAllocations');
         // Hours at what the month's salary makes them cost (see LaborCost); the month still running is an estimate.
         $cost = LaborCost::coster($time);
-        $time->each(fn (TimeEntry $t) => $t->setAttribute('labor_usd', $cost($t)));
+        $time->each(fn (object $t) => $t->labor_usd = $cost($t));
 
         $rows = match ($group) {
             'client', 'project' => self::byRecord($group, $invoices, $expenses, $time),
@@ -358,10 +358,15 @@ class FinanceReports
         return Expense::approved()->whereDate('date', '>=', $from)->whereDate('date', '<=', $to)->get();
     }
 
-    /** @return Collection<int, TimeEntry> */
+    /**
+     * Finished time in the period as plain rows (a year is tens of thousands of entries: no models), by a date range the index can use.
+     *
+     * @return Collection<int, object{id: int, user_id: int, task_id: ?int, project_id: ?int, client_id: ?int, started_at: string, minutes: int, billable: bool, cost_rate: ?string}>
+     */
     private static function timeEntries(string $from, string $to): Collection
     {
-        return TimeEntry::whereNotNull('ended_at')->whereDate('started_at', '>=', $from)->whereDate('started_at', '<=', $to)->get();
+        return TimeEntry::whereNotNull('ended_at')->whereBetween('started_at', [Carbon::parse($from)->startOfDay(), Carbon::parse($to)->endOfDay()])
+            ->toBase()->get(['id', 'user_id', 'task_id', 'project_id', 'client_id', 'started_at', 'minutes', 'billable', 'cost_rate']);
     }
 
     /** An invoice line's net in USD at the invoice's frozen rate. */

@@ -69,10 +69,13 @@ class ProjectsReport extends Report
         $minutes = TimeEntry::whereIn('project_id', $ids)->whereNotNull('ended_at')->selectRaw('project_id, sum(minutes) as m')->groupBy('project_id')->pluck('m', 'project_id');
         $costs = $u->seesCosts();
         $statuses = config('projects.statuses');
+        // In bulk, not per project (it was ~6 queries per project).
+        Project::loadProgress($projects);
+        $profit = $costs ? Profitability::projects($projects) : [];
 
-        $rows = $projects->map(function (Project $pr) use ($openTasks, $lateTasks, $lateMilestones, $minutes, $costs, $statuses) {
+        $rows = $projects->map(function (Project $pr) use ($openTasks, $lateTasks, $lateMilestones, $minutes, $costs, $statuses, $profit) {
             $value = $pr->budgetInBase();
-            $fin = $costs ? Profitability::project($pr) : null;
+            $fin = $costs ? $profit[$pr->id] : null;
             $used = $fin && $value ? round($fin['cost'] / $value * 100, 1) : null;
             $late = $pr->isOverdue();
             $lt = (int) ($lateTasks[$pr->id] ?? 0);

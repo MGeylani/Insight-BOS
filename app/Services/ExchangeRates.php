@@ -9,6 +9,19 @@ use Illuminate\Support\Carbon;
 
 class ExchangeRates
 {
+    /** @var array<string, bool> currency code => is the base (USD); asked hundreds of times by a report. Cleared when a currency changes. */
+    private static array $isBase = [];
+
+    public static function isBase(string $code): bool
+    {
+        return self::$isBase[$code] ??= (bool) Currency::whereKey($code)->value('is_base');
+    }
+
+    public static function flush(): void
+    {
+        self::$isBase = [];
+    }
+
     /**
      * Rate for a currency on a date: 1 base unit (USD) = rate units of $code.
      * Falls back to the latest earlier rate; `stale` tells the caller to warn the manager.
@@ -19,7 +32,7 @@ class ExchangeRates
     {
         $date = Carbon::parse($date ?? now())->startOfDay();
 
-        if (Currency::whereKey($code)->value('is_base')) {
+        if (self::isBase($code)) {
             return ['rate' => 1.0, 'date' => $date->toDateString(), 'stale' => false];
         }
 

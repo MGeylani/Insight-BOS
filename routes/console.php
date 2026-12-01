@@ -215,3 +215,67 @@ Artisan::command('reports:client-monthly {month? : YYYY-MM (default: last month)
 })->purpose('Email clients their monthly report');
 
 \Illuminate\Support\Facades\Schedule::command('reports:client-monthly')->dailyAt('09:30')->withoutOverlapping();
+
+// Phase 11: background work (large uploads to the cloud storage) from the database queue, without a resident worker:
+// each minute the Scheduler empties the queue for up to 50 seconds, then stops. Last in the list, after the minute's other tasks.
+\Illuminate\Support\Facades\Schedule::command('queue:work --stop-when-empty --max-time=50 --tries=3 --sleep=1')
+    ->everyMinute()->withoutOverlapping(5)->name('queue:work');
+
+// Phase 11: about a year of agency data in a NON-production database, to measure pages and queries (docs/DEPLOY.md ← «الأداء»).
+Artisan::command('bos:volume {--scale=1 : 0.1 for a quick run, 2 for two years\' worth} {--fresh : migrate:fresh first}', function () {
+    if (app()->environment('production')) {
+        $this->error('لا يُشغَّل على الإنتاج.');
+
+        return 1;
+    }
+    if ($this->option('fresh')) {
+        $this->call('migrate:fresh', ['--force' => true]);
+    }
+    $seeder = new \Database\Seeders\VolumeSeeder;
+    $seeder->scale = (float) $this->option('scale');
+    $seeder->setContainer(app())->setCommand($this);
+    $t = microtime(true);
+    $seeder->__invoke();
+    $this->info(sprintf('Done in %.1fs. Sign in as manager@volume.test / password.', microtime(true) - $t));
+})->purpose('Fill a test database with a year of agency data (never production)');
+
+// Phase 11: time the main pages as a given user (after bos:volume): time, number of queries, the slowest query.
+Artisan::command('bos:measure {email=manager@volume.test} {--url=* : extra paths} {--runs=3}', function () {
+    if (app()->environment('production')) {
+        $this->error('لا يُشغَّل على الإنتاج.');
+
+        return 1;
+    }
+    $user = \App\Models\User::where('email', $this->argument('email'))->firstOrFail();
+    $paths = $this->option('url') ?: ['/dashboard', '/my-work', '/tasks', '/tasks?view=board', '/projects', '/crm/clients', '/finance', '/finance/invoices', '/finance/receivables',
+        '/finance/reports', '/reports', '/reports/tasks', '/reports/time', '/reports/utilization', '/reports/projects', '/reports/attendance', '/inbox', '/chat', '/hr/attendance',
+        '/notifications/poll', '/admin/activity'];
+    $rows = [];
+    foreach ($paths as $path) {
+        $times = [];
+        $count = 0;
+        $slow = [0, ''];
+        for ($i = 0; $i < (int) $this->option('runs'); $i++) {
+            app('auth')->forgetGuards();
+            \Illuminate\Support\Facades\DB::flushQueryLog();
+            \Illuminate\Support\Facades\DB::enableQueryLog();
+            $request = \Illuminate\Http\Request::create($path, 'GET', [], [], [], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request()) ?? '']);
+            $request->setLaravelSession($session = app('session')->driver());
+            app('auth')->guard('web')->setUser($user);
+            $t = microtime(true);
+            $response = app(\Illuminate\Contracts\Http\Kernel::class)->handle($request);
+            $times[] = (microtime(true) - $t) * 1000;
+            $log = \Illuminate\Support\Facades\DB::getQueryLog();
+            $count = count($log);
+            foreach ($log as $q) {
+                if ($q['time'] > $slow[0]) {
+                    $slow = [$q['time'], \Illuminate\Support\Str::limit($q['query'], 90)];
+                }
+            }
+            $status = $response->getStatusCode();
+        }
+        sort($times);
+        $rows[] = [$path, $status, round($times[intdiv(count($times), 2)]), $count, round($slow[0], 1), $slow[1]];
+    }
+    $this->table(['path', 'status', 'ms (median)', 'queries', 'slowest ms', 'slowest query'], $rows);
+})->purpose('Time the main pages for a user (test data only)');

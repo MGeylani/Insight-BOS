@@ -20,6 +20,12 @@ class Currency extends Model
         return ['is_base' => 'boolean', 'is_active' => 'boolean', 'decimals' => 'integer'];
     }
 
+    protected static function booted(): void
+    {
+        static::saved(fn () => \App\Services\ExchangeRates::flush());
+        static::deleted(fn () => \App\Services\ExchangeRates::flush());
+    }
+
     public function rates(): HasMany
     {
         return $this->hasMany(ExchangeRate::class, 'currency_code', 'code');
