@@ -10,15 +10,16 @@ import Modal from '@/components/Modal.vue';
 import Field from '@/components/Field.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import FinanceTabs from '@/components/finance/FinanceTabs.vue';
+import ProofCell from '@/components/finance/ProofCell.vue';
 import { formatDate } from '@/lib/format';
 import { money } from '@/lib/crm';
 
-const props = defineProps({ groups: Array, recent: Array, accounts: Array, can: Object });
+const props = defineProps({ groups: Array, recent: Array, accounts: Array, can: Object, proofPolicy: Object });
 const page = usePage();
 const errors = computed(() => Object.values(page.props.errors ?? {}));
 const today = new Date().toISOString().slice(0, 10);
 const paying = ref(null);
-const form = useForm({ user_id: '', account_id: '', date: today, expense_ids: [], reference: '' });
+const form = useForm({ user_id: '', account_id: '', date: today, expense_ids: [], reference: '', proof: null });
 const accountsFor = computed(() => props.accounts.filter((a) => a.currency === paying.value?.currency));
 const openPay = (g) => {
     paying.value = g;
@@ -56,11 +57,12 @@ const reverse = (r) => confirm('عكس هذا التعويض؟ تعود المص
         <div v-if="recent.length" class="card overflow-hidden">
             <h3 class="border-b border-slate-100 px-5 py-3 font-semibold text-navy">آخر التعويضات</h3>
             <table class="tbl">
-                <thead><tr><th>التاريخ</th><th>الموظف</th><th>المبلغ</th><th>من حساب</th><th>المصروفات</th><th></th></tr></thead>
+                <thead><tr><th>التاريخ</th><th>الموظف</th><th>المبلغ</th><th>من حساب</th><th>المصروفات</th><th>إثبات الدفع</th><th></th></tr></thead>
                 <tbody>
                     <tr v-for="r in recent" :key="r.id" :class="{ 'opacity-50 line-through': r.status === 'reversed' }">
                         <td class="text-slate-600">{{ formatDate(r.date) }}</td><td>{{ r.user }}</td><td class="num font-semibold">{{ money(r.amount, r.currency) }}</td>
                         <td class="text-slate-600">{{ r.account }}</td><td class="num text-slate-600">{{ r.expenses_count }}</td>
+                        <td class="!no-underline"><ProofCell type="reimbursement" :id="r.id" :proofs="r.proofs" :can-attach="can.attach" :policy="proofPolicy" :reversed="r.status === 'reversed'" /></td>
                         <td class="whitespace-nowrap"><a v-if="can.print" :href="`/finance/reimbursements/${r.id}/pdf`" target="_blank" class="inline-flex rounded-lg p-1.5 text-slate-600 hover:bg-slate-100" title="سند الصرف"><Printer class="size-3.5" /></a><Btn v-if="can.reverse && r.status === 'posted'" size="sm" variant="ghost" @click="reverse(r)"><Undo2 class="size-3.5" /></Btn><Badge v-if="r.status === 'reversed'" tone="slate">معكوس</Badge></td>
                     </tr>
                 </tbody>
@@ -78,6 +80,7 @@ const reverse = (r) => confirm('عكس هذا التعويض؟ تعود المص
                     </Field>
                     <Field label="التاريخ" id="d" :error="form.errors.date"><input id="d" v-model="form.date" type="date" :max="today" dir="ltr" class="field-input" /></Field>
                     <Field label="المرجع" id="r" class="sm:col-span-2"><input id="r" v-model="form.reference" class="field-input" /></Field>
+                    <Field label="إثبات الدفع" id="rp" :error="form.errors.proof" hint="إيصال التحويل، أو سند الصرف موقّعاً من الموظف. يمكن إرفاقه لاحقاً." class="sm:col-span-2"><input id="rp" type="file" class="field-input" @change="(e) => (form.proof = e.target.files[0] ?? null)" /></Field>
                 </div>
                 <p class="mt-4 text-sm">المجموع: <span class="num font-bold text-navy">{{ money(total, paying.currency) }}</span></p>
             </template>

@@ -9,8 +9,10 @@ use App\Models\AdvanceRequest;
 use App\Models\AdvanceReturn;
 use App\Models\Expense;
 use App\Services\Finance\Payables;
+use App\Services\Finance\PayoutProofs;
 use App\Services\Hr\AdvanceRequests;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -58,6 +60,8 @@ class AdvanceController extends Controller
 
         return Inertia::render('finance/advances/Show', [
             'advance' => [...self::row($advance), 'notes' => $advance->notes],
+            'proofs' => PayoutProofs::canView($user, $advance) ? (PayoutProofs::filesFor('advance', [$advance->id])[$advance->id] ?? []) : [],
+            'proofPolicy' => \App\Services\Storage\Attachments::policy(),
             'expenses' => $expenses->map(fn (Expense $e) => ExpenseController::row($e)),
             'returns' => $advance->returns->map(fn (AdvanceReturn $r) => [...$r->only('id', 'notes'), 'date' => $r->date->toDateString(), 'amount' => (float) $r->amount, 'account' => $r->account?->name]),
             'accounts' => $this->all($request, 'finance.edit') ? Account::where('is_active', true)->where('currency', $advance->currency)->orderBy('name')->get(['id', 'name', 'currency']) : [],
@@ -65,6 +69,7 @@ class AdvanceController extends Controller
             'statuses' => config('finance.expense_statuses'),
             'can' => [
                 'print' => $this->all($request),
+                'attach' => PayoutProofs::canAttach($user),
                 'return' => $advance->isPosted() && $this->all($request, 'finance.edit'),
                 'reverse' => $advance->isPosted() && $this->all($request, 'finance.delete'),
                 'spend' => $advance->isPosted() && ((int) $advance->user_id === $user->id ? $user->hasPermission('finance.expense') : $this->all($request, 'finance.create')),
@@ -85,11 +90,18 @@ class AdvanceController extends Controller
             'repay_mode' => ['nullable', 'in:once,instalments'],
             'instalments' => ['nullable', 'integer', 'between:2,24'],
             'repay_from' => ['nullable', 'date_format:Y-m'],
+            'proof' => ['nullable', 'file', 'max:51200'],
         ]);
+        unset($data['proof']);
         if (! empty($data['repay_from'])) {
             $data['repay_from'] .= '-01';
         }
-        $a = Payables::giveAdvance($data, $request->user()->id);
+        $a = DB::transaction(function () use ($data, $request) {
+            $a = Payables::giveAdvance($data, $request->user()->id);
+            PayoutProofs::attach($a, $request->file('proof'), $request->user());
+
+            return $a;
+        });
 
         return redirect("/finance/advances/{$a->id}")->with('success', "سُجّلت {$a->number}.");
     }

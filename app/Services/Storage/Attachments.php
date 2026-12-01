@@ -21,6 +21,7 @@ use App\Services\ActivityLogger;
 use App\Services\Comms\Announcements;
 use App\Services\Comms\Chat;
 use App\Services\Finance\Expenses;
+use App\Services\Finance\PayoutProofs;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -52,6 +53,10 @@ class Attachments
         'channel' => [Channel::class, 'comms'],
         'announcement' => [Announcement::class, 'comms'],
         'deliverable' => [Deliverable::class, 'projects'],
+        // Proof of payment on money paid out (PayoutProofs).
+        'vendor_payment' => [\App\Models\VendorPayment::class, 'finance'],
+        'advance' => [\App\Models\Advance::class, 'finance'],
+        'reimbursement' => [\App\Models\Reimbursement::class, 'finance'],
     ];
 
     /** Record types whose files can be shown to the client in the portal's file library. */
@@ -71,6 +76,10 @@ class Attachments
         // Expense receipts: whoever sees the expense views them; its submitter (while pending), approvers and finance add or remove them.
         if ($owner instanceof Expense) {
             return $action === 'view' ? $owner->isVisibleTo($user) : Expenses::canAttach($user, $owner);
+        }
+        // Proofs of payment: finance sees and attaches them (PayoutProofs).
+        if (isset(PayoutProofs::TYPES[$owner->getMorphClass()])) {
+            return $action === 'view' ? PayoutProofs::canView($user, $owner) : PayoutProofs::canAttach($user);
         }
         // Chat files: readers of the channel see them, anyone who may post there uploads them.
         if ($owner instanceof Channel) {

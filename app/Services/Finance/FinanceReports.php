@@ -326,6 +326,10 @@ class FinanceReports
             'to_reimburse' => round(Expense::approved()->where('paid_by', 'employee')->whereNull('reimbursement_id')->get()->sum(fn ($e) => $e->amountInBase()), 2),
             'advances' => round(Advance::posted()->get()->sum(fn (Advance $a) => $a->balance() / max((float) $a->fx_rate, 0.000001)), 2),
             'pending_expenses' => Expense::where('status', 'pending')->count(),
+            // Money paid out with no proof attached yet, and vendor payments not settled against any invoice.
+            'missing_proofs' => PayoutProofs::missing(15),
+            'missing_proofs_count' => PayoutProofs::missingCount(),
+            'unbilled' => PayoutProofs::unbilled(),
             'month' => [
                 'revenue' => $pick('revenue', $thisM), 'cost' => round($pick('direct', $thisM) + $pick('overhead', $thisM), 2), 'net' => $pick('net', $thisM),
                 'last_revenue' => $pick('revenue', $lastM), 'last_net' => $pick('net', $lastM),

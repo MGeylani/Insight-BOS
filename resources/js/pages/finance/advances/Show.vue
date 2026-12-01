@@ -9,11 +9,12 @@ import Badge from '@/components/Badge.vue';
 import Modal from '@/components/Modal.vue';
 import Field from '@/components/Field.vue';
 import FinanceTabs from '@/components/finance/FinanceTabs.vue';
+import ProofCell from '@/components/finance/ProofCell.vue';
 import { formatDate } from '@/lib/format';
 import { money } from '@/lib/crm';
 import { expenseStatusTone } from '@/lib/finance';
 
-const props = defineProps({ advance: Object, expenses: Array, returns: Array, accounts: Array, kinds: Object, statuses: Object, can: Object });
+const props = defineProps({ advance: Object, expenses: Array, returns: Array, accounts: Array, kinds: Object, statuses: Object, can: Object, proofs: { type: Array, default: () => [] }, proofPolicy: Object });
 const a = computed(() => props.advance);
 const page = usePage();
 const errors = computed(() => Object.values(page.props.errors ?? {}));
@@ -38,6 +39,11 @@ const reverse = () => confirm('عكس العهدة؟ تُلغى ويعود ال�
         <FinanceTabs />
         <div v-if="errors.length" class="mb-6 rounded-2xl bg-red-50 p-4 text-sm text-red-800"><p v-for="x in errors" :key="x">{{ x }}</p></div>
         <div v-if="a.status === 'reversed'" class="mb-6 rounded-2xl bg-slate-100 p-4 text-sm text-slate-700"><strong>معكوسة</strong></div>
+        <div v-if="can.print" class="card mb-6 flex flex-wrap items-center gap-3 p-4 text-sm">
+            <span class="text-slate-500">إثبات الدفع</span>
+            <ProofCell type="advance" :id="a.id" :proofs="proofs" :can-attach="can.attach" :policy="proofPolicy" :reversed="a.status === 'reversed'" />
+            <span v-if="!proofs.length && a.status !== 'reversed'" class="text-xs text-slate-500">اطبع سند الصرف ليوقّعه الموظف ثم أرفق صورته، أو أرفق إيصال التحويل.</span>
+        </div>
 
         <div class="mb-6 grid gap-4 sm:grid-cols-4">
             <div class="card p-4"><p class="text-xs text-slate-500">المبلغ</p><p class="num mt-1 text-lg font-bold">{{ money(a.amount, a.currency) }}</p></div>

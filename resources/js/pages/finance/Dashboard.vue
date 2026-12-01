@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { Link } from '@inertiajs/vue3';
-import { Landmark, Clock4, Truck, Undo2, Wallet2, ReceiptText, TrendingUp, TrendingDown, BarChart3 } from '@lucide/vue';
+import { Landmark, Clock4, Truck, Undo2, Wallet2, ReceiptText, TrendingUp, TrendingDown, BarChart3, FileWarning } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -42,6 +42,31 @@ const revChange = computed(() => change(d.value.month.revenue, d.value.month.las
                 <Link href="/finance/reimbursements" class="flex justify-between hover:underline"><span class="flex items-center gap-2 text-slate-500"><Undo2 class="size-4" /> للموظفين</span><span class="num font-semibold text-plum">{{ usd(d.to_reimburse) }}</span></Link>
                 <Link href="/finance/advances" class="flex justify-between hover:underline"><span class="flex items-center gap-2 text-slate-500"><Wallet2 class="size-4" /> عهد مفتوحة</span><span class="num font-semibold">{{ usd(d.advances) }}</span></Link>
                 <Link href="/finance/expenses?status=pending" class="flex justify-between hover:underline"><span class="flex items-center gap-2 text-slate-500"><ReceiptText class="size-4" /> مصروفات بانتظار الاعتماد</span><span class="num font-semibold text-amber-600">{{ d.pending_expenses }}</span></Link>
+            </div>
+        </div>
+
+        <div v-if="d.missing_proofs_count || d.unbilled.length" class="mb-6 grid gap-6 xl:grid-cols-2">
+            <div class="card p-5">
+                <h3 class="mb-1 flex items-center gap-2 font-semibold text-navy"><FileWarning class="size-4 text-amber-600" /> دفعات ناقصة الإثبات <span class="num rounded-full bg-amber-100 px-2 text-xs text-amber-800">{{ d.missing_proofs_count }}</span></h3>
+                <p class="mb-3 text-xs text-slate-500">إيصال التحويل، أو إيصال المورد، أو السند الموقّع.</p>
+                <ul class="divide-y divide-slate-100 text-sm">
+                    <li v-for="r in d.missing_proofs" :key="r.type + r.id" class="flex items-center justify-between gap-3 py-2">
+                        <Link :href="r.url" class="min-w-0 hover:underline"><span class="num font-semibold text-navy">{{ r.number }}</span> <span class="text-slate-500">· {{ r.kind }} · {{ r.payee }}</span></Link>
+                        <span class="num shrink-0 font-semibold">{{ money(r.amount, r.currency) }}</span>
+                    </li>
+                    <li v-if="!d.missing_proofs.length" class="py-2 text-slate-500">كل الدفعات لها إثبات.</li>
+                </ul>
+            </div>
+            <div class="card p-5">
+                <h3 class="mb-1 flex items-center gap-2 font-semibold text-navy"><Truck class="size-4 text-slate-500" /> دفعات مقدّمة بلا فاتورة</h3>
+                <p class="mb-3 text-xs text-slate-500">دُفعت للمورد قبل فاتورته؛ تُسوّى من صفحة المورد حين تصل.</p>
+                <ul class="divide-y divide-slate-100 text-sm">
+                    <li v-for="r in d.unbilled" :key="r.id" class="flex items-center justify-between gap-3 py-2">
+                        <Link :href="r.url" class="min-w-0 hover:underline"><span class="num font-semibold text-navy">{{ r.number }}</span> <span class="text-slate-500">· {{ r.payee }} · {{ r.date }}</span></Link>
+                        <span class="num shrink-0 font-semibold text-amber-700">{{ money(r.amount, r.currency) }}</span>
+                    </li>
+                    <li v-if="!d.unbilled.length" class="py-2 text-slate-500">لا دفعات مقدّمة مفتوحة.</li>
+                </ul>
             </div>
         </div>
 

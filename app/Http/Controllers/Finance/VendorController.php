@@ -9,8 +9,11 @@ use App\Models\Vendor;
 use App\Models\VendorPayment;
 use App\Services\ActivityLogger;
 use App\Services\Finance\Payables;
+use App\Services\Finance\PayoutProofs;
+use App\Services\Storage\Attachments;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -43,6 +46,8 @@ class VendorController extends Controller
         $payments = VendorPayment::with('account:id,name')->where('vendor_id', $vendor->id)->latest('date')->latest('id')->limit(50)->get();
         $all = $user->permissionScope('finance.create') === 'all';
 
+        $proofs = PayoutProofs::filesFor('vendor_payment', $payments->pluck('id'));
+
         return Inertia::render('finance/vendors/Show', [
             'vendor' => [...$vendor->only('id', 'name', 'type', 'phone', 'email', 'tax_number', 'payment_details', 'notes'), 'owed_usd' => Payables::owedByVendor()[$vendor->id] ?? 0.0],
             'bills' => $bills->map(fn (Expense $e) => ExpenseController::row($e) + ['vendor_ref' => $e->vendor_ref]),
@@ -50,7 +55,9 @@ class VendorController extends Controller
             'payments' => $payments->map(fn (VendorPayment $p) => [
                 ...$p->only('id', 'number', 'currency', 'method', 'reference', 'status', 'reverse_reason'), 'date' => $p->date->toDateString(),
                 'amount' => (float) $p->amount, 'unallocated' => $p->unallocated(), 'account' => $p->account?->name,
+                'proofs' => $proofs[$p->id] ?? [],
             ]),
+            'proofPolicy' => Attachments::policy(),
             'accounts' => $all ? Account::where('is_active', true)->orderBy('sort')->orderBy('name')->get(['id', 'name', 'currency']) : [],
             'methods' => config('finance.payment_methods'),
             'types' => config('finance.vendor_types'),
@@ -59,6 +66,7 @@ class VendorController extends Controller
             'can' => [
                 'pay' => $all,
                 'print' => $user->permissionScope('finance.view') === 'all',
+                'attach' => PayoutProofs::canAttach($user),
                 'reverse' => $user->permissionScope('finance.delete') === 'all',
                 'edit' => $user->hasPermission('finance.edit'),
                 'bill' => $user->hasPermission('finance.expense') || $user->hasPermission('finance.create'),
@@ -107,12 +115,18 @@ class VendorController extends Controller
             'allocations.*.expense_id' => ['required', 'integer'],
             'allocations.*.amount' => ['nullable', 'numeric', 'min:0'],
             'allocations.*.payment_amount' => ['nullable', 'numeric', 'min:0'],
+            'proof' => ['nullable', 'file', 'max:51200'],
         ]);
         $alloc = $data['allocations'] ?? [];
-        unset($data['allocations']);
-        $p = Payables::payVendor($data + ['vendor_id' => $vendor->id], $alloc, $request->user()->id);
+        unset($data['allocations'], $data['proof']);
+        $p = DB::transaction(function () use ($data, $vendor, $alloc, $request) {
+            $p = Payables::payVendor($data + ['vendor_id' => $vendor->id], $alloc, $request->user()->id);
+            PayoutProofs::attach($p, $request->file('proof'), $request->user());
 
-        return back()->with('success', "سُجّلت الدفعة {$p->number}.");
+            return $p;
+        });
+
+        return back()->with('success', "سُجّلت الدفعة {$p->number}.".($request->hasFile('proof') ? '' : ' أرفق إثبات الدفع حين يتوفر.'));
     }
 
     public function allocate(Request $request, VendorPayment $payment): RedirectResponse

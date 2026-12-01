@@ -20,7 +20,7 @@ const open = computed(() => props.advances.filter((a) => a.status === 'posted' &
 const today = new Date().toISOString().slice(0, 10);
 
 const giving = ref(false);
-const form = useForm({ user_id: '', kind: 'petty_cash', account_id: '', date: today, amount: '', notes: '', repay_mode: 'once', instalments: 3, repay_from: '' });
+const form = useForm({ user_id: '', kind: 'petty_cash', account_id: '', date: today, amount: '', notes: '', repay_mode: 'once', instalments: 3, repay_from: '', proof: null });
 const give = () => form.transform((d) => (d.kind === 'salary_advance' ? { ...d, repay_from: d.repay_from || null } : { ...d, repay_mode: null, instalments: null, repay_from: null }))
     .post('/finance/advances', { onSuccess: () => (giving.value = false) });
 
@@ -95,6 +95,7 @@ const rejectReq = () => {
                     <Field label="يبدأ الخصم من شهر" id="rf" hint="فارغ = الشهر التالي للتسليم" :error="form.errors.repay_from"><input id="rf" v-model="form.repay_from" type="month" dir="ltr" class="field-input" /></Field>
                 </template>
                 <Field label="ملاحظات" id="n" class="sm:col-span-2"><textarea id="n" v-model="form.notes" rows="2" class="field-input" /></Field>
+                <Field label="إثبات الدفع" id="ap" :error="form.errors.proof" hint="سند الصرف موقّعاً من الموظف، أو إيصال التحويل. يمكن إرفاقه لاحقاً من صفحة العهدة." class="sm:col-span-2"><input id="ap" type="file" class="field-input" @change="(e) => (form.proof = e.target.files[0] ?? null)" /></Field>
             </div>
             <template #footer><Btn variant="secondary" @click="giving = false">تراجع</Btn><Btn :loading="form.processing" @click="give">تسجيل</Btn></template>
         </Modal>
