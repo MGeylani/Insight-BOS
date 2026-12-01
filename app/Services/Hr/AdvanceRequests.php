@@ -10,6 +10,7 @@ use App\Services\ActivityLogger;
 use App\Services\Finance\Expenses;
 use App\Services\Finance\Payables;
 use Illuminate\Support\Collection;
+use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -59,11 +60,13 @@ class AdvanceRequests
     /** Approve: hand out the advance from an account (amount converted when the account is not in USD). */
     public static function approve(AdvanceRequest $r, User $by, int $accountId, string $date, ?string $note = null): Advance
     {
-        abort_unless(self::canDecide($by, $r), 403);
         $account = Account::where('is_active', true)->findOrFail($accountId);
         $rate = Expenses::rate($account->currency, $date);
 
         return DB::transaction(function () use ($r, $by, $account, $rate, $date, $note) {
+            // One advance per request, however many times «اعتماد» is pressed.
+            self::lockPending($r);
+            abort_unless(self::canDecide($by, $r), 403);
             $adv = Payables::giveAdvance([
                 'user_id' => $r->user_id, 'kind' => 'salary_advance', 'account_id' => $account->id, 'date' => $date,
                 'amount' => round((float) $r->amount * $rate, 2), 'notes' => $r->reason, 'repay_mode' => $r->repay_mode, 'instalments' => $r->instalments,
@@ -78,10 +81,21 @@ class AdvanceRequests
 
     public static function reject(AdvanceRequest $r, User $by, string $note): void
     {
-        abort_unless(self::canDecide($by, $r), 403);
-        $r->forceFill(['status' => 'rejected', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $note])->save();
-        ActivityLogger::log('payroll.advance_rejected', $r, "رفض طلب سلفة: $note");
-        Payroll::notify(User::whereKey($r->user_id)->get(), 'payroll.advance_decided', 'رُفض طلب السلفة', $note, '/self/advances');
+        DB::transaction(function () use ($r, $by, $note) {
+            self::lockPending($r);
+            abort_unless(self::canDecide($by, $r), 403);
+            $r->forceFill(['status' => 'rejected', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $note])->save();
+            ActivityLogger::log('payroll.advance_rejected', $r, "رفض طلب سلفة: $note");
+            Payroll::notify(User::whereKey($r->user_id)->get(), 'payroll.advance_decided', 'رُفض طلب السلفة', $note, '/self/advances');
+        });
+    }
+
+    private static function lockPending(AdvanceRequest $r): void
+    {
+        RowLock::refresh($r);
+        if ($r->status !== 'pending') {
+            throw ValidationException::withMessages(['status' => 'الطلب ليس بانتظار الاعتماد.']);
+        }
     }
 
     public static function cancel(AdvanceRequest $r, User $by): void

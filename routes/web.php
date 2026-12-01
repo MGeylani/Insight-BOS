@@ -341,7 +341,7 @@ Route::middleware('auth')->group(function () {
         // Expenses and advances: employees submit their own (finance.expense); checks are in the controllers.
         Route::get('expenses', [ExpenseController::class, 'index'])->name('expenses.index');
         Route::get('expenses/create', [ExpenseController::class, 'create'])->name('expenses.create');
-        Route::post('expenses', [ExpenseController::class, 'store'])->name('expenses.store');
+        Route::post('expenses', [ExpenseController::class, 'store'])->middleware('once')->name('expenses.store');
         Route::get('expenses/{expense}', [ExpenseController::class, 'show'])->whereNumber('expense')->name('expenses.show');
         Route::get('expenses/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');
         Route::put('expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
@@ -354,14 +354,14 @@ Route::middleware('auth')->group(function () {
         Route::delete('expense-categories/{category}', [ExpenseCategoryController::class, 'destroy'])->name('expense-categories.destroy');
         Route::post('vendors', [VendorController::class, 'store'])->name('vendors.store');
         Route::get('advances', [AdvanceController::class, 'index'])->name('advances.index');
-        Route::post('advances', [AdvanceController::class, 'store'])->name('advances.store');
+        Route::post('advances', [AdvanceController::class, 'store'])->middleware('once')->name('advances.store');
         Route::get('advances/{advance}', [AdvanceController::class, 'show'])->name('advances.show');
-        Route::post('advances/{advance}/return', [AdvanceController::class, 'returnMoney'])->name('advances.return');
+        Route::post('advances/{advance}/return', [AdvanceController::class, 'returnMoney'])->middleware('once')->name('advances.return');
         Route::post('advances/{advance}/reverse', [AdvanceController::class, 'reverse'])->name('advances.reverse');
         Route::post('advance-requests/{advanceRequest}/approve', [AdvanceController::class, 'approveRequest'])->name('advance-requests.approve');
         Route::post('advance-requests/{advanceRequest}/reject', [AdvanceController::class, 'rejectRequest'])->name('advance-requests.reject');
         Route::get('reimbursements', [ReimbursementController::class, 'index'])->name('reimbursements.index');
-        Route::post('reimbursements', [ReimbursementController::class, 'store'])->name('reimbursements.store');
+        Route::post('reimbursements', [ReimbursementController::class, 'store'])->middleware('once')->name('reimbursements.store');
         Route::post('reimbursements/{reimbursement}/reverse', [ReimbursementController::class, 'reverse'])->name('reimbursements.reverse');
         // Printed payment vouchers (finance.view «all», checked in the controller).
         Route::get('vendor-payments/{payment}/pdf', [PayoutVoucherController::class, 'vendorPayment'])->name('vendor-payments.pdf');
@@ -378,8 +378,8 @@ Route::middleware('auth')->group(function () {
         Route::post('cost-centers', [BudgetController::class, 'storeCenter'])->name('cost-centers.store');
         Route::put('cost-centers/{center}', [BudgetController::class, 'updateCenter'])->name('cost-centers.update');
         Route::delete('cost-centers/{center}', [BudgetController::class, 'destroyCenter'])->name('cost-centers.destroy');
-        Route::post('vendors/{vendor}/pay', [VendorController::class, 'pay'])->name('vendors.pay');
-        Route::post('vendor-payments/{payment}/allocate', [VendorController::class, 'allocate'])->name('vendor-payments.allocate');
+        Route::post('vendors/{vendor}/pay', [VendorController::class, 'pay'])->middleware('once')->name('vendors.pay');
+        Route::post('vendor-payments/{payment}/allocate', [VendorController::class, 'allocate'])->middleware('once')->name('vendor-payments.allocate');
         Route::post('vendor-payments/{payment}/reverse', [VendorController::class, 'reversePayment'])->name('vendor-payments.reverse');
         Route::middleware('can:finance.view')->group(function () {
             Route::get('/', [FinanceReportController::class, 'dashboard'])->name('dashboard');
@@ -416,24 +416,24 @@ Route::middleware('auth')->group(function () {
             Route::put('accounts/{account}', [AccountController::class, 'update'])->name('accounts.update');
             Route::delete('accounts/{account}', [AccountController::class, 'destroy'])->name('accounts.destroy');
             Route::post('accounts/{account}/restore', [AccountController::class, 'restore'])->name('accounts.restore');
-            Route::post('transfers', [AccountController::class, 'transfer'])->name('transfers.store');
+            Route::post('transfers', [AccountController::class, 'transfer'])->middleware('once')->name('transfers.store');
             Route::post('transfers/{transfer}/reverse', [AccountController::class, 'reverseTransfer'])->name('transfers.reverse');
         });
         Route::middleware('can:finance.create')->group(function () {
             Route::get('invoices/create', [InvoiceController::class, 'create'])->name('invoices.create');
-            Route::post('invoices', [InvoiceController::class, 'store'])->name('invoices.store');
+            Route::post('invoices', [InvoiceController::class, 'store'])->middleware('once')->name('invoices.store');
             Route::post('invoices/{invoice}/duplicate', [InvoiceController::class, 'duplicate'])->name('invoices.duplicate');
             Route::get('payments/create', [PaymentController::class, 'create'])->name('payments.create');
-            Route::post('payments', [PaymentController::class, 'store'])->name('payments.store');
+            Route::post('payments', [PaymentController::class, 'store'])->middleware('once')->name('payments.store');
         });
         Route::middleware('can:finance.edit')->group(function () {
             Route::get('invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->name('invoices.edit');
             Route::put('invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
             Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue'])->name('invoices.issue');
             Route::post('invoices/{invoice}/email', [InvoiceController::class, 'email'])->middleware('throttle:20,1')->name('invoices.email');
-            Route::post('payments/{payment}/allocate', [PaymentController::class, 'allocate'])->name('payments.allocate');
+            Route::post('payments/{payment}/allocate', [PaymentController::class, 'allocate'])->middleware('once')->name('payments.allocate');
             Route::delete('allocations/{allocation}', [PaymentController::class, 'deallocate'])->name('allocations.destroy');
-            Route::post('payments/{payment}/refund', [PaymentController::class, 'refund'])->name('payments.refund');
+            Route::post('payments/{payment}/refund', [PaymentController::class, 'refund'])->middleware('once')->name('payments.refund');
         });
         Route::middleware('can:finance.delete')->group(function () {
             Route::post('invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
@@ -531,7 +531,7 @@ Route::middleware('auth')->group(function () {
         Route::get('work-log', [SelfServiceController::class, 'workLog'])->name('work-log');
         Route::post('work-log', [SelfServiceController::class, 'saveWorkLog'])->name('work-log.save');
         Route::get('advances', [SelfServiceController::class, 'advances'])->name('advances');
-        Route::post('advances', [SelfServiceController::class, 'storeAdvanceRequest'])->name('advances.request');
+        Route::post('advances', [SelfServiceController::class, 'storeAdvanceRequest'])->middleware('once')->name('advances.request');
         Route::post('advance-requests/{advanceRequest}/cancel', [SelfServiceController::class, 'cancelAdvanceRequest'])->name('advances.cancel');
     });
     Route::get('privacy', [PrivacyController::class, 'show'])->name('privacy');
@@ -570,7 +570,7 @@ Route::middleware('auth')->group(function () {
         Route::get('employees/{employee}', [EmployeeController::class, 'show'])->whereNumber('employee')->name('employees.show');
         Route::post('checklist-items/{item}/toggle', [HrChecklistController::class, 'toggle'])->name('checklists.toggle');
         // Payroll (phase 9). Bonuses also come from a person's manager (checked in Payroll::canAdjust).
-        Route::post('payroll/adjustments', [PayrollController::class, 'storeAdjustment'])->name('payroll.adjustments.store');
+        Route::post('payroll/adjustments', [PayrollController::class, 'storeAdjustment'])->middleware('once')->name('payroll.adjustments.store');
         Route::delete('payroll/adjustments/{adjustment}', [PayrollController::class, 'destroyAdjustment'])->name('payroll.adjustments.destroy');
         Route::put('payroll/lines/{line}', [PayrollController::class, 'updateLine'])->name('payroll.lines.update');
         Route::middleware('can:payroll.view')->group(function () {
@@ -593,7 +593,7 @@ Route::middleware('auth')->group(function () {
             Route::put('payroll-settings', [PayrollController::class, 'settings'])->name('payroll.settings');
         });
         Route::middleware('can:payroll.pay')->group(function () {
-            Route::post('payroll/lines/{line}/deliver', [PayrollController::class, 'deliver'])->name('payroll.deliver');
+            Route::post('payroll/lines/{line}/deliver', [PayrollController::class, 'deliver'])->middleware('once')->name('payroll.deliver');
             Route::post('payroll/lines/{line}/undeliver', [PayrollController::class, 'undeliver'])->name('payroll.undeliver');
             Route::get('payroll/lines/{line}/pdf', [PayrollController::class, 'payslip'])->name('payroll.lines.pdf');
             Route::get('payroll/{run}/payslips', [PayrollController::class, 'payslips'])->name('payroll.payslips');

@@ -14,6 +14,7 @@ use App\Services\ExchangeRates;
 use App\Services\NumberSequencer;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -89,6 +90,15 @@ class Expenses
      */
     public static function approve(Expense $e, User $by, ?string $note = null, ?array $allocation = null): Expense
     {
+        return RowLock::run([$e], fn () => self::approveLocked($e, $by, $note, $allocation));
+    }
+
+    private static function approveLocked(Expense $e, User $by, ?string $note, ?array $allocation): Expense
+    {
+        if ($e->paid_by === 'advance' && $e->advance_id) {
+            // Two expenses on one petty-cash advance approved at once must not overspend it.
+            RowLock::refresh($e->advance);
+        }
         self::assertDecider($by, $e);
         $rows = $allocation === null ? null : self::cleanAllocation($allocation);
         if (config('finance.expense_receipt_required', true) && ! self::hasReceipt($e)) {
@@ -159,6 +169,11 @@ class Expenses
     }
 
     public static function reject(Expense $e, User $by, string $reason): Expense
+    {
+        return RowLock::run([$e], fn () => self::rejectLocked($e, $by, $reason));
+    }
+
+    private static function rejectLocked(Expense $e, User $by, string $reason): Expense
     {
         self::assertDecider($by, $e);
         if (trim($reason) === '') {

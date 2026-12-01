@@ -13,6 +13,7 @@ use App\Models\VendorPayment;
 use App\Models\VendorPaymentAllocation;
 use App\Services\ActivityLogger;
 use App\Services\NumberSequencer;
+use App\Support\RowLock;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +60,15 @@ class Payables
 
     public static function allocateBill(VendorPayment $p, Expense $bill, float $amount, ?float $paymentAmount = null): VendorPaymentAllocation
     {
+        return DB::transaction(function () use ($p, $bill, $amount, $paymentAmount) {
+            RowLock::refresh($p, $bill);
+
+            return self::allocateBillLocked($p, $bill, $amount, $paymentAmount);
+        });
+    }
+
+    private static function allocateBillLocked(VendorPayment $p, Expense $bill, float $amount, ?float $paymentAmount): VendorPaymentAllocation
+    {
         $amount = round($amount, 2);
         if (! $p->isPosted()) {
             throw ValidationException::withMessages(['payment' => 'الدفعة معكوسة.']);
@@ -81,14 +91,15 @@ class Payables
 
     public static function reverseVendorPayment(VendorPayment $p, string $reason, int $userId): VendorPayment
     {
-        if (! $p->isPosted()) {
-            throw ValidationException::withMessages(['reason' => 'الدفعة معكوسة مسبقاً.']);
-        }
         if (trim($reason) === '') {
             throw ValidationException::withMessages(['reason' => 'اكتب سبب العكس.']);
         }
 
         return DB::transaction(function () use ($p, $reason) {
+            RowLock::refresh($p);
+            if (! $p->isPosted()) {
+                throw ValidationException::withMessages(['reason' => 'الدفعة معكوسة مسبقاً.']);
+            }
             $p->allocations()->delete();
             $p->forceFill(['status' => 'reversed', 'reversed_at' => now(), 'reverse_reason' => $reason])->save();
             ActivityLogger::log('finance.vendor_payment_reversed', $p, "عكس دفعة المورد {$p->number}", ['reason' => $reason]);
@@ -126,15 +137,17 @@ class Payables
     {
         $account = Account::findOrFail($accountId);
         $date = self::pastDate($date);
-        $expenses = Expense::approved()->where('paid_by', 'employee')->where('user_id', $userId)->whereNull('reimbursement_id')->whereIn('id', $expenseIds)->get();
-        if ($expenses->isEmpty() || $expenses->count() !== count(array_unique($expenseIds))) {
-            throw ValidationException::withMessages(['expense_ids' => 'اختر مصروفات معتمدة دفعها هذا الموظف ولم تُعوَّض بعد.']);
-        }
-        if ($expenses->pluck('currency')->unique()->all() !== [$account->currency]) {
-            throw ValidationException::withMessages(['account_id' => "المصروفات المختارة يجب أن تكون بعملة الحساب ({$account->currency}). عوّض كل عملة من حساب بعملتها."]);
-        }
 
-        return DB::transaction(function () use ($userId, $account, $date, $expenses, $reference, $actorId) {
+        return DB::transaction(function () use ($userId, $account, $date, $expenseIds, $reference, $actorId) {
+            // The expenses are locked: paying the same ones back twice (double click, two people) finds them taken.
+            $expenses = Expense::approved()->where('paid_by', 'employee')->where('user_id', $userId)->whereNull('reimbursement_id')
+                ->whereIn('id', $expenseIds)->lockForUpdate()->get();
+            if ($expenses->isEmpty() || $expenses->count() !== count(array_unique($expenseIds))) {
+                throw ValidationException::withMessages(['expense_ids' => 'اختر مصروفات معتمدة دفعها هذا الموظف ولم تُعوَّض بعد.']);
+            }
+            if ($expenses->pluck('currency')->unique()->all() !== [$account->currency]) {
+                throw ValidationException::withMessages(['account_id' => "المصروفات المختارة يجب أن تكون بعملة الحساب ({$account->currency}). عوّض كل عملة من حساب بعملتها."]);
+            }
             $r = Reimbursement::create([
                 'user_id' => $userId, 'account_id' => $account->id, 'date' => $date->toDateString(), 'amount' => round($expenses->sum('amount'), 2),
                 'currency' => $account->currency, 'fx_rate' => Expenses::rate($account->currency, $date), 'reference' => $reference,
@@ -149,10 +162,11 @@ class Payables
 
     public static function reverseReimbursement(Reimbursement $r): void
     {
-        if ($r->status !== 'posted') {
-            throw ValidationException::withMessages(['reimbursement' => 'التعويض معكوس مسبقاً.']);
-        }
         DB::transaction(function () use ($r) {
+            RowLock::refresh($r);
+            if ($r->status !== 'posted') {
+                throw ValidationException::withMessages(['reimbursement' => 'التعويض معكوس مسبقاً.']);
+            }
             Expense::where('reimbursement_id', $r->id)->update(['reimbursement_id' => null]);
             $r->forceFill(['status' => 'reversed', 'reversed_at' => now()])->save();
             ActivityLogger::log('finance.reimbursement_reversed', $r, "عكس تعويض {$r->amount} {$r->currency} لـ ".($r->user?->name ?? '—'));
@@ -203,30 +217,36 @@ class Payables
     /** Money back from an advance: into an account (same currency) or deducted (no account). @param array<string, mixed> $data */
     public static function returnAdvance(Advance $adv, array $data, int $actorId): AdvanceReturn
     {
-        $amount = round((float) $data['amount'], 2);
-        if (! $adv->isPosted() || $amount <= 0 || $amount > $adv->balance() + 0.001) {
-            throw ValidationException::withMessages(['amount' => "المتبقي في العهدة {$adv->balance()} {$adv->currency}."]);
-        }
-        if (! empty($data['account_id']) && Account::findOrFail($data['account_id'])->currency !== $adv->currency) {
-            throw ValidationException::withMessages(['account_id' => "اختر حساباً بعملة {$adv->currency}."]);
-        }
-        $r = $adv->returns()->create([
-            'account_id' => $data['account_id'] ?: null, 'date' => self::pastDate($data['date'] ?? null)->toDateString(),
-            'amount' => $amount, 'notes' => $data['notes'] ?? null, 'created_by' => $actorId,
-        ]);
-        ActivityLogger::log('finance.advance_returned', $adv, ($r->account_id ? 'إرجاع ' : 'خصم ')."{$amount} {$adv->currency} من {$adv->number}");
+        return DB::transaction(function () use ($adv, $data, $actorId) {
+            RowLock::refresh($adv);
+            $amount = round((float) $data['amount'], 2);
+            if (! $adv->isPosted() || $amount <= 0 || $amount > $adv->balance() + 0.001) {
+                throw ValidationException::withMessages(['amount' => "المتبقي في العهدة {$adv->balance()} {$adv->currency}."]);
+            }
+            if (! empty($data['account_id']) && Account::findOrFail($data['account_id'])->currency !== $adv->currency) {
+                throw ValidationException::withMessages(['account_id' => "اختر حساباً بعملة {$adv->currency}."]);
+            }
+            $r = $adv->returns()->create([
+                'account_id' => $data['account_id'] ?: null, 'date' => self::pastDate($data['date'] ?? null)->toDateString(),
+                'amount' => $amount, 'notes' => $data['notes'] ?? null, 'created_by' => $actorId,
+            ]);
+            ActivityLogger::log('finance.advance_returned', $adv, ($r->account_id ? 'إرجاع ' : 'خصم ')."{$amount} {$adv->currency} من {$adv->number}");
 
-        return $r;
+            return $r;
+        });
     }
 
     /** Void an advance entered by mistake: only while nothing was spent or returned from it. */
     public static function reverseAdvance(Advance $adv): void
     {
-        if (! $adv->isPosted() || $adv->expenses()->whereIn('status', ['pending', 'approved'])->exists() || $adv->returns()->exists()) {
-            throw ValidationException::withMessages(['advance' => 'على العهدة مصروفات أو مرتجعات؛ لا تُعكس.']);
-        }
-        $adv->forceFill(['status' => 'reversed', 'reversed_at' => now()])->save();
-        ActivityLogger::log('finance.advance_reversed', $adv, "عكس {$adv->number}");
+        DB::transaction(function () use ($adv) {
+            RowLock::refresh($adv);
+            if (! $adv->isPosted() || $adv->expenses()->whereIn('status', ['pending', 'approved'])->exists() || $adv->returns()->exists()) {
+                throw ValidationException::withMessages(['advance' => 'على العهدة مصروفات أو مرتجعات؛ لا تُعكس.']);
+            }
+            $adv->forceFill(['status' => 'reversed', 'reversed_at' => now()])->save();
+            ActivityLogger::log('finance.advance_reversed', $adv, "عكس {$adv->number}");
+        });
     }
 
     /** Open advances (balance > 0) of a user, for the expense form. @return Collection<int, array<string, mixed>> */

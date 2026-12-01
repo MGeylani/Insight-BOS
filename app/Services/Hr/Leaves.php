@@ -13,6 +13,7 @@ use App\Services\ActivityLogger;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -228,12 +229,14 @@ class Leaves
     public static function approve(LeaveRequest $r, User $by, ?string $note = null): void
     {
         abort_unless(self::canDecide($by, $r), 403);
-        if ($r->status !== 'pending') {
-            throw ValidationException::withMessages(['status' => 'الطلب ليس بانتظار الاعتماد.']);
-        }
         Payroll::assertMonthOpen($r->starts_on, 'status');
         Payroll::assertMonthOpen($r->ends_on, 'status');
         DB::transaction(function () use ($r, $by, $note) {
+            // Under the lock: approving twice would add the time off (and take the balance) twice.
+            RowLock::refresh($r);
+            if ($r->status !== 'pending') {
+                throw ValidationException::withMessages(['status' => 'الطلب ليس بانتظار الاعتماد.']);
+            }
             $r->update(['status' => 'approved', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $note]);
             if ($r->type->unit === 'hour') {
                 return; // an hourly permission does not remove a day of capacity
@@ -250,10 +253,12 @@ class Leaves
     public static function reject(LeaveRequest $r, User $by, string $note): void
     {
         abort_unless(self::canDecide($by, $r), 403);
-        if ($r->status !== 'pending') {
-            throw ValidationException::withMessages(['status' => 'الطلب ليس بانتظار الاعتماد.']);
-        }
-        $r->update(['status' => 'rejected', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $note]);
+        RowLock::run($r, function () use ($r, $by, $note) {
+            if ($r->status !== 'pending') {
+                throw ValidationException::withMessages(['status' => 'الطلب ليس بانتظار الاعتماد.']);
+            }
+            $r->update(['status' => 'rejected', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $note]);
+        });
         ActivityLogger::log('hr.leave_rejected', $r->user, "رفض {$r->type->name} لـ {$r->user->name}");
         self::notify(collect([$r->user]), $r, 'hr.leave_decided', "رُفض طلب إجازتك: {$note}", '/self/leave');
     }

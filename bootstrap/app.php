@@ -22,6 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\TouchLastSeen::class,
         ]);
         // One-click unsubscribe (RFC 8058) is a POST from the mail provider, protected by the signed URL instead.
+        // `once`: the same form with the same values within seconds is recorded once (money records).
+        $middleware->alias(['once' => \App\Http\Middleware\PreventDuplicateSubmit::class]);
         $middleware->validateCsrfTokens(except: ['mail/unsubscribe/*']);
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo(fn () => route('dashboard'));

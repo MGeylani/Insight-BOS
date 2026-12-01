@@ -11,6 +11,7 @@ use App\Models\PaymentAllocation;
 use App\Services\ActivityLogger;
 use App\Services\ExchangeRates;
 use App\Services\NumberSequencer;
+use App\Support\RowLock;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +62,16 @@ class Payments
     /** Apply part of a receipt to an invoice. $amount is in the invoice's currency. */
     public static function allocate(Payment $p, Invoice $invoice, float $amount, ?float $paymentAmount, int $userId): PaymentAllocation
     {
+        return DB::transaction(function () use ($p, $invoice, $amount, $paymentAmount, $userId) {
+            // Both rows locked, so two settlements at once cannot overdraw the receipt or overpay the invoice.
+            RowLock::refresh($p, $invoice);
+
+            return self::allocateLocked($p, $invoice, $amount, $paymentAmount, $userId);
+        });
+    }
+
+    private static function allocateLocked(Payment $p, Invoice $invoice, float $amount, ?float $paymentAmount, int $userId): PaymentAllocation
+    {
         $amount = round($amount, 2);
         if (! $p->isReceipt() || ! $p->isPosted()) {
             throw ValidationException::withMessages(['payment' => 'التسوية من سندات القبض السارية فقط.']);
@@ -76,13 +87,11 @@ class Payments
             throw ValidationException::withMessages(['allocations' => "مجموع التسويات يتجاوز غير المسوّى من السند ({$p->unallocated()} {$p->currency})."]);
         }
 
-        return DB::transaction(function () use ($p, $invoice, $amount, $paymentAmount, $userId) {
-            $a = $p->allocations()->create(['invoice_id' => $invoice->id, 'amount' => $amount, 'payment_amount' => $paymentAmount, 'created_by' => $userId]);
-            ActivityLogger::log('finance.payment_allocated', $invoice, "تسوية {$amount} {$invoice->currency} من السند {$p->number}");
-            self::syncInvoice($invoice);
+        $a = $p->allocations()->create(['invoice_id' => $invoice->id, 'amount' => $amount, 'payment_amount' => $paymentAmount, 'created_by' => $userId]);
+        ActivityLogger::log('finance.payment_allocated', $invoice, "تسوية {$amount} {$invoice->currency} من السند {$p->number}");
+        self::syncInvoice($invoice);
 
-            return $a;
-        });
+        return $a;
     }
 
     public static function deallocate(PaymentAllocation $a): void
@@ -98,20 +107,20 @@ class Payments
     /** Return money to the client from a receipt's unallocated part (same currency). @param array<string, mixed> $data */
     public static function refund(Payment $receipt, array $data, int $userId): Payment
     {
-        if (! $receipt->isReceipt() || ! $receipt->isPosted()) {
-            throw ValidationException::withMessages(['amount' => 'الرد من سندات القبض السارية فقط.']);
-        }
-        $amount = round((float) $data['amount'], 2);
-        if ($amount <= 0 || $amount > $receipt->unallocated() + 0.001) {
-            throw ValidationException::withMessages(['amount' => "يُرد من غير المسوّى فقط ({$receipt->unallocated()} {$receipt->currency}). فك تسوية الفاتورة أولاً إن لزم."]);
-        }
-        $account = Account::findOrFail($data['account_id'] ?? $receipt->account_id);
-        if ($account->currency !== $receipt->currency) {
-            throw ValidationException::withMessages(['account_id' => "اختر حساباً بعملة {$receipt->currency}."]);
-        }
-        $date = Carbon::parse($data['date'] ?? today());
-
-        return DB::transaction(function () use ($receipt, $data, $amount, $account, $date, $userId) {
+        return DB::transaction(function () use ($receipt, $data, $userId) {
+            RowLock::refresh($receipt);
+            if (! $receipt->isReceipt() || ! $receipt->isPosted()) {
+                throw ValidationException::withMessages(['amount' => 'الرد من سندات القبض السارية فقط.']);
+            }
+            $amount = round((float) $data['amount'], 2);
+            if ($amount <= 0 || $amount > $receipt->unallocated() + 0.001) {
+                throw ValidationException::withMessages(['amount' => "يُرد من غير المسوّى فقط ({$receipt->unallocated()} {$receipt->currency}). فك تسوية الفاتورة أولاً إن لزم."]);
+            }
+            $account = Account::findOrFail($data['account_id'] ?? $receipt->account_id);
+            if ($account->currency !== $receipt->currency) {
+                throw ValidationException::withMessages(['account_id' => "اختر حساباً بعملة {$receipt->currency}."]);
+            }
+            $date = Carbon::parse($data['date'] ?? today());
             $r = new Payment([
                 'kind' => 'refund', 'status' => 'posted', 'client_id' => $receipt->client_id, 'account_id' => $account->id, 'refund_of_id' => $receipt->id,
                 'date' => $date->toDateString(), 'amount' => $amount, 'currency' => $account->currency, 'fx_rate' => self::rate($account->currency, $date),
@@ -128,17 +137,18 @@ class Payments
     /** Void a receipt or a refund entered by mistake. A receipt with posted refunds needs them reversed first. */
     public static function reverse(Payment $p, string $reason, int $userId): Payment
     {
-        if (! $p->isPosted()) {
-            throw ValidationException::withMessages(['reason' => 'السند معكوس مسبقاً.']);
-        }
         if (trim($reason) === '') {
             throw ValidationException::withMessages(['reason' => 'اكتب سبب العكس.']);
         }
-        if ($p->isReceipt() && $p->refunds()->posted()->exists()) {
-            throw ValidationException::withMessages(['reason' => 'على السند مبالغ مردودة. اعكس سندات الرد أولاً.']);
-        }
 
         return DB::transaction(function () use ($p, $reason, $userId) {
+            RowLock::refresh($p);
+            if (! $p->isPosted()) {
+                throw ValidationException::withMessages(['reason' => 'السند معكوس مسبقاً.']);
+            }
+            if ($p->isReceipt() && $p->refunds()->posted()->exists()) {
+                throw ValidationException::withMessages(['reason' => 'على السند مبالغ مردودة. اعكس سندات الرد أولاً.']);
+            }
             $invoices = Invoice::whereIn('id', $p->allocations()->pluck('invoice_id'))->get();
             $p->allocations()->delete();
             $p->forceFill(['status' => 'reversed', 'reversed_at' => now(), 'reversed_by' => $userId, 'reverse_reason' => $reason])->save();

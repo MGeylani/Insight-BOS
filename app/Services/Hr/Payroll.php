@@ -25,6 +25,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -591,42 +592,51 @@ class Payroll
 
     // ── Workflow ──────────────────────────────────────────────────────
 
+    // Each step re-reads the run under a row lock before checking its status (RowLock): a double click or two
+    // people at once run the step once; the second gets «الكشف …» from assertStatus.
+
     public static function submit(PayrollRun $run, User $by): void
     {
-        self::assertStatus($run, ['draft']);
-        $run->load('lines.items', 'lines.user:id,name');
-        if ($run->lines->isEmpty()) {
-            throw ValidationException::withMessages(['run' => 'لا أحد في الكشف.']);
-        }
-        if ($neg = $run->lines->first(fn (PayrollLine $l) => $l->net() < 0)) {
-            throw ValidationException::withMessages(['run' => "صافي {$neg->user?->name} سالب؛ عدّل الخصومات أو قسط السلفة."]);
-        }
-        $run->forceFill(['status' => 'review', 'submitted_by' => $by->id, 'submitted_at' => now(), 'return_note' => null])->save();
-        ActivityLogger::log('payroll.submitted', $run, "إرسال {$run->label()} للاعتماد");
-        self::notify(self::holders('payroll.approve', $by), 'payroll.submitted', "{$run->label()} بانتظار اعتمادك",
-            'الصافي '.number_format(self::totals($run)['net'], 2).' USD لـ '.$run->lines->count().' موظفين', self::runUrl($run->period));
+        RowLock::run($run, function () use ($run, $by) {
+            self::assertStatus($run, ['draft']);
+            $run->load('lines.items', 'lines.user:id,name');
+            if ($run->lines->isEmpty()) {
+                throw ValidationException::withMessages(['run' => 'لا أحد في الكشف.']);
+            }
+            if ($neg = $run->lines->first(fn (PayrollLine $l) => $l->net() < 0)) {
+                throw ValidationException::withMessages(['run' => "صافي {$neg->user?->name} سالب؛ عدّل الخصومات أو قسط السلفة."]);
+            }
+            $run->forceFill(['status' => 'review', 'submitted_by' => $by->id, 'submitted_at' => now(), 'return_note' => null])->save();
+            ActivityLogger::log('payroll.submitted', $run, "إرسال {$run->label()} للاعتماد");
+            self::notify(self::holders('payroll.approve', $by), 'payroll.submitted', "{$run->label()} بانتظار اعتمادك",
+                'الصافي '.number_format(self::totals($run)['net'], 2).' USD لـ '.$run->lines->count().' موظفين', self::runUrl($run->period));
+        });
     }
 
     public static function approve(PayrollRun $run, User $by): void
     {
-        self::assertStatus($run, ['review']);
-        $run->forceFill(['status' => 'approved', 'approved_by' => $by->id, 'approved_at' => now()])->save();
-        ActivityLogger::log('payroll.approved', $run, "اعتماد {$run->label()}");
-        self::notify(self::holders('payroll.pay', $by), 'payroll.approved', "{$run->label()} معتمد وجاهز للتسليم",
-            'الصافي '.number_format(self::totals($run)['net'], 2).' USD', self::runUrl($run->period));
+        RowLock::run($run, function () use ($run, $by) {
+            self::assertStatus($run, ['review']);
+            $run->forceFill(['status' => 'approved', 'approved_by' => $by->id, 'approved_at' => now()])->save();
+            ActivityLogger::log('payroll.approved', $run, "اعتماد {$run->label()}");
+            self::notify(self::holders('payroll.pay', $by), 'payroll.approved', "{$run->label()} معتمد وجاهز للتسليم",
+                'الصافي '.number_format(self::totals($run)['net'], 2).' USD', self::runUrl($run->period));
+        });
     }
 
     /** Back to draft (from review or approved) with a reason, to fix something. */
     public static function reopen(PayrollRun $run, User $by, string $note): void
     {
-        self::assertStatus($run, ['review', 'approved']);
-        if ($run->lines()->whereNotNull('delivered_at')->exists()) {
-            throw ValidationException::withMessages(['run' => 'سُلِّمت رواتب من هذا الكشف؛ تراجع عن تسليمها أولاً.']);
-        }
-        $run->forceFill(['status' => 'draft', 'approved_by' => null, 'approved_at' => null, 'return_note' => $note])->save();
-        ActivityLogger::log('payroll.reopened', $run, "إعادة {$run->label()} إلى مسودة: $note");
-        $to = User::whereIn('id', array_filter([$run->submitted_by, $run->created_by]))->where('id', '!=', $by->id)->get();
-        self::notify($to, 'payroll.returned', "أُعيد {$run->label()} إلى مسودة", $note, self::runUrl($run->period));
+        RowLock::run($run, function () use ($run, $by, $note) {
+            self::assertStatus($run, ['review', 'approved']);
+            if ($run->lines()->whereNotNull('delivered_at')->exists()) {
+                throw ValidationException::withMessages(['run' => 'سُلِّمت رواتب من هذا الكشف؛ تراجع عن تسليمها أولاً.']);
+            }
+            $run->forceFill(['status' => 'draft', 'approved_by' => null, 'approved_at' => null, 'return_note' => $note])->save();
+            ActivityLogger::log('payroll.reopened', $run, "إعادة {$run->label()} إلى مسودة: $note");
+            $to = User::whereIn('id', array_filter([$run->submitted_by, $run->created_by]))->where('id', '!=', $by->id)->get();
+            self::notify($to, 'payroll.returned', "أُعيد {$run->label()} إلى مسودة", $note, self::runUrl($run->period));
+        });
     }
 
     /**
@@ -639,15 +649,6 @@ class Payroll
      */
     public static function deliver(PayrollLine $line, User $by, array $data, UploadedFile $proof): void
     {
-        $run = $line->run;
-        self::assertStatus($run, ['approved']);
-        $line->load('items.advance', 'user:id,name');
-        if ($line->isDelivered()) {
-            throw ValidationException::withMessages(['line' => "سُلِّم راتب {$line->user?->name} من قبل."]);
-        }
-        if ($line->net() <= 0) {
-            throw ValidationException::withMessages(['line' => 'لا صافي يُسلَّم لهذا الموظف.']);
-        }
         $date = Carbon::parse($data['date'])->startOfDay();
         if ($date->isAfter(today())) {
             throw ValidationException::withMessages(['date' => 'لا يُسجَّل التسليم بتاريخ مستقبلي.']);
@@ -657,7 +658,19 @@ class Payroll
             throw ValidationException::withMessages(['account_id' => 'اختر الحساب الذي صُرف منه الراتب.']);
         }
 
-        DB::transaction(function () use ($line, $run, $by, $data, $date, $acc, $proof) {
+        DB::transaction(function () use ($line, $by, $data, $date, $acc, $proof) {
+            // Run first, then the line (always this order): one handover per line, and the run closes once.
+            $run = $line->run;
+            RowLock::refresh($run, $line);
+            $line->setRelation('run', $run);
+            self::assertStatus($run, ['approved']);
+            $line->load('items.advance', 'user:id,name');
+            if ($line->isDelivered()) {
+                throw ValidationException::withMessages(['line' => "سُلِّم راتب {$line->user?->name} من قبل."]);
+            }
+            if ($line->net() <= 0) {
+                throw ValidationException::withMessages(['line' => 'لا صافي يُسلَّم لهذا الموظف.']);
+            }
             $line->forceFill(['payment_method' => $data['payment_method'], 'account_id' => $acc->id])->save();
             $rate = Expenses::rate($acc->currency, $date);
             $e = new Expense([
@@ -695,12 +708,14 @@ class Payroll
     /** Undo a handover entered by mistake: its expense is cancelled (the proof stays on it) and the advance deductions removed. */
     public static function undeliver(PayrollLine $line, User $by, string $reason): void
     {
-        $run = $line->run;
-        self::assertStatus($run, ['approved', 'paid']);
-        if (! $line->isDelivered()) {
-            throw ValidationException::withMessages(['line' => 'لم يُسلَّم هذا الراتب بعد.']);
-        }
-        DB::transaction(function () use ($line, $run, $by, $reason) {
+        DB::transaction(function () use ($line, $by, $reason) {
+            $run = $line->run;
+            RowLock::refresh($run, $line);
+            $line->setRelation('run', $run);
+            self::assertStatus($run, ['approved', 'paid']);
+            if (! $line->isDelivered()) {
+                throw ValidationException::withMessages(['line' => 'لم يُسلَّم هذا الراتب بعد.']);
+            }
             if ($e = $line->expense()->where('status', 'approved')->first()) {
                 $e->forceFill(['status' => 'cancelled', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $reason])->save();
                 ActivityLogger::log('finance.expense_cancelled', $e, "إلغاء المصروف {$e->number} مع التراجع عن تسليم راتب");

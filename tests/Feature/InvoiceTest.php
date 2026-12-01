@@ -17,6 +17,7 @@ use Database\Seeders\CurrencySeeder;
 use Database\Seeders\NumberSequenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use App\Http\Middleware\PreventDuplicateSubmit;
 use Tests\TestCase;
 
 class InvoiceTest extends TestCase
@@ -126,7 +127,8 @@ class InvoiceTest extends TestCase
         $this->assertNotNull($inv->number);
         $this->assertSame(0.0, $inv->balance());
 
-        // The next invoice takes the next number (no reuse).
+        // The next invoice takes the next number (no reuse). Same form again: past the duplicate-submit window.
+        $this->travel(PreventDuplicateSubmit::SECONDS + 1)->seconds();
         $this->post('/finance/invoices', $this->payload($client));
         $next = Invoice::latest('id')->first();
         $this->post("/finance/invoices/{$next->id}/issue");

@@ -17,6 +17,7 @@ use App\Notifications\TaskNotification;
 use App\Services\ActivityLogger;
 use App\Services\ExchangeRates;
 use App\Services\NumberSequencer;
+use App\Support\RowLock;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -139,18 +140,19 @@ class Invoices
 
     public static function issue(Invoice $invoice, User $by): Invoice
     {
-        if (! $invoice->isDraft()) {
-            throw ValidationException::withMessages(['status' => 'الفاتورة صادرة مسبقاً.']);
-        }
-        if (! $invoice->items()->exists()) {
-            throw ValidationException::withMessages(['items' => 'أضف بنداً واحداً على الأقل قبل الإصدار.']);
-        }
-        $rate = ExchangeRates::rateFor($invoice->currency);
-        if ($rate === null) {
-            throw ValidationException::withMessages(['currency' => "لا يوجد سعر صرف مُدخل لعملة {$invoice->currency}. أدخله من الإعدادات أولاً."]);
-        }
-
-        return DB::transaction(function () use ($invoice, $rate, $by) {
+        return DB::transaction(function () use ($invoice, $by) {
+            // Checked under the row lock: a second click waits here and finds the invoice issued.
+            RowLock::refresh($invoice);
+            if (! $invoice->isDraft()) {
+                throw ValidationException::withMessages(['status' => 'الفاتورة صادرة مسبقاً.']);
+            }
+            if (! $invoice->items()->exists()) {
+                throw ValidationException::withMessages(['items' => 'أضف بنداً واحداً على الأقل قبل الإصدار.']);
+            }
+            $rate = ExchangeRates::rateFor($invoice->currency);
+            if ($rate === null) {
+                throw ValidationException::withMessages(['currency' => "لا يوجد سعر صرف مُدخل لعملة {$invoice->currency}. أدخله من الإعدادات أولاً."]);
+            }
             $rates = ServiceCategory::pluck('tax_rate', 'id');
             foreach ($invoice->items as $item) {
                 if ($item->service_category_id) {
@@ -188,17 +190,18 @@ class Invoices
     /** Cancel an issued invoice (its number stays used). Releases instalments and time so they can be billed again. */
     public static function cancel(Invoice $invoice, string $reason): Invoice
     {
-        if (! $invoice->isIssued()) {
-            throw ValidationException::withMessages(['status' => 'يمكن إلغاء الفواتير الصادرة فقط.']);
-        }
         if (trim($reason) === '') {
             throw ValidationException::withMessages(['reason' => 'اكتب سبب الإلغاء.']);
         }
-        if ($invoice->paidAmount() > 0) {
-            throw ValidationException::withMessages(['status' => 'على الفاتورة دفعات مسجّلة. اعكس الدفعات أو ردّها أولاً.']);
-        }
 
         return DB::transaction(function () use ($invoice, $reason) {
+            RowLock::refresh($invoice);
+            if (! $invoice->isIssued()) {
+                throw ValidationException::withMessages(['status' => 'يمكن إلغاء الفواتير الصادرة فقط.']);
+            }
+            if ($invoice->paidAmount() > 0) {
+                throw ValidationException::withMessages(['status' => 'على الفاتورة دفعات مسجّلة. اعكس الدفعات أو ردّها أولاً.']);
+            }
             $invoice->forceFill(['status' => 'cancelled', 'cancelled_at' => now(), 'cancel_reason' => $reason])->save();
             self::release($invoice);
             ActivityLogger::log('finance.invoice_cancelled', $invoice, "إلغاء الفاتورة {$invoice->number}", ['reason' => $reason]);
@@ -351,9 +354,13 @@ class Invoices
             $c = $s->contract;
             $form = self::fromSchedules($c, [$s->id]);
             $ownerId = $c->owner_id ?? $c->created_by;
-            $invoice = self::saveDraft(new Invoice(['created_by' => $ownerId]), [
-                ...collect($form)->except('items')->all(), 'owner_id' => $ownerId,
-            ], $form['items']);
+            try {
+                $invoice = self::saveDraft(new Invoice(['created_by' => $ownerId]), [
+                    ...collect($form)->except('items')->all(), 'owner_id' => $ownerId,
+                ], $form['items']);
+            } catch (ValidationException) {
+                continue; // invoiced by hand since the list was read (the instalment is checked under a lock)
+            }
             ActivityLogger::log('finance.invoice_created', $invoice, "مسودة فاتورة تلقائية لدفعة العقد {$c->number}: {$s->title}");
             if ($ownerId && ($owner = User::find($ownerId))) {
                 $owner->notify(new TaskNotification([
@@ -384,7 +391,8 @@ class Invoices
         if (! $ids) {
             return collect();
         }
-        $rows = ContractSchedule::with('contract:id,client_id')->whereIn('id', $ids)->get();
+        // Locked until the draft is saved: two drafts cannot claim the same instalment at once.
+        $rows = ContractSchedule::with('contract:id,client_id')->whereIn('id', $ids)->lockForUpdate()->get();
         foreach ($rows as $s) {
             $ok = $s->kind === 'payment' && $s->status === 'pending' && (int) $s->contract?->client_id === (int) $invoice->client_id
                 && ($s->invoice_id === null || (int) $s->invoice_id === (int) $invoice->id);
@@ -406,6 +414,6 @@ class Invoices
 
         return TimeEntry::whereIn('id', $ids)->where('billable', true)->where('client_id', $invoice->client_id)
             ->where(fn ($q) => $q->whereNull('invoice_item_id')->orWhereIn('invoice_item_id', $own))
-            ->get()->keyBy('id');
+            ->lockForUpdate()->get()->keyBy('id');
     }
 }

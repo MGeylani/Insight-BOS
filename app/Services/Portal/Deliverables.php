@@ -355,16 +355,26 @@ class Deliverables
         if (! self::setting('invoice_on_approval') || ! $del->contract_schedule_id) {
             return null;
         }
-        $s = ContractSchedule::with('contract')->find($del->contract_schedule_id);
-        if (! $s || ! $s->contract || ! Invoices::schedulePending($s)) {
+        // The instalment row is locked: two approvals at once (client and a review link) make one draft.
+        $invoice = DB::transaction(function () use ($del) {
+            $s = ContractSchedule::with('contract')->whereKey($del->contract_schedule_id)->lockForUpdate()->first();
+            if (! $s || ! $s->contract || ! Invoices::schedulePending($s)) {
+                return null;
+            }
+            $form = Invoices::fromSchedules($s->contract, [$s->id]);
+            $ownerId = $s->contract->owner_id ?? $s->contract->created_by;
+            $invoice = Invoices::saveDraft(new Invoice(['created_by' => $ownerId]), [
+                ...collect($form)->except('items')->all(), 'owner_id' => $ownerId, 'project_id' => $del->project_id,
+            ], $form['items']);
+            $del->forceFill(['invoice_id' => $invoice->id])->save();
+
+            return $invoice;
+        });
+        if (! $invoice) {
             return null;
         }
-        $form = Invoices::fromSchedules($s->contract, [$s->id]);
+        $s = ContractSchedule::with('contract')->find($del->contract_schedule_id);
         $ownerId = $s->contract->owner_id ?? $s->contract->created_by;
-        $invoice = Invoices::saveDraft(new Invoice(['created_by' => $ownerId]), [
-            ...collect($form)->except('items')->all(), 'owner_id' => $ownerId, 'project_id' => $del->project_id,
-        ], $form['items']);
-        $del->forceFill(['invoice_id' => $invoice->id])->save();
         ActivityLogger::log('finance.invoice_created', $invoice, "مسودة فاتورة بعد اعتماد العميل «{$del->title}»");
         self::notify($del, array_filter([$ownerId, $del->project?->manager_id]), 'finance.invoice_draft',
             'مسودة فاتورة جاهزة بعد اعتماد العميل', "{$del->client?->name} — {$s->title}", "/finance/invoices/{$invoice->id}", false);
