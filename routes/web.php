@@ -48,6 +48,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Portal\PortalController;
 use App\Http\Controllers\Portal\ReviewLinkController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\Projects\DeliverableController;
 use App\Http\Controllers\Projects\ProjectController;
 use App\Http\Controllers\Projects\ProjectItemController;
@@ -627,6 +628,14 @@ Route::middleware('auth')->group(function () {
             Route::put('leave-types/{type}', [LeaveController::class, 'updateType'])->name('leave-types.update');
             Route::post('leave-allowances/{user}', [LeaveController::class, 'allowance'])->name('leave-allowances.store');
         });
+    });
+
+    // Reports module: each report also needs its own module's permission (checked in the controller).
+    Route::prefix('reports')->name('reports.')->middleware('can:reports.view')->group(function () {
+        Route::get('/', [ReportController::class, 'index'])->name('index');
+        Route::get('{key}', [ReportController::class, 'show'])->where('key', '[a-z_]+')->name('show');
+        Route::get('{key}/xlsx', [ReportController::class, 'xlsx'])->where('key', '[a-z_]+')->name('xlsx');
+        Route::get('{key}/pdf', [ReportController::class, 'pdf'])->where('key', '[a-z_]+')->name('pdf');
     });
 
     // Assets. The current holder opens the asset they hold without assets.view (checked in show).
