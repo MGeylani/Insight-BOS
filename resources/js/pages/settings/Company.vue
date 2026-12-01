@@ -6,12 +6,13 @@ import Btn from '@/components/Btn.vue';
 import Field from '@/components/Field.vue';
 import Toggle from '@/components/Toggle.vue';
 
-const props = defineProps({ company: Object, quotes: Object, contracts: Object, invoices: Object, portal: Object });
+const props = defineProps({ company: Object, quotes: Object, contracts: Object, invoices: Object, portal: Object, signatures: Object });
 const form = useForm({ ...props.company });
 const qForm = useForm({ ...props.quotes });
 const cForm = useForm({ ...props.contracts });
 const iForm = useForm({ ...props.invoices });
 const pForm = useForm({ ...props.portal });
+const sForm = useForm({ ...props.signatures });
 const fields = [
     { key: 'name', label: 'الاسم التجاري', required: true },
     { key: 'legal_name', label: 'الاسم القانوني' },
@@ -82,6 +83,16 @@ const fields = [
                 <input id="p-days" v-model="pForm.link_days" type="number" min="1" max="90" dir="ltr" class="field-input text-start" />
             </Field>
             <div class="md:col-span-3"><Btn type="submit" :loading="pForm.processing">حفظ</Btn></div>
+        </form>
+
+        <h2 class="mb-3 mt-8 text-lg font-semibold text-navy">التوقيع الرقمي للوثائق المالية</h2>
+        <form class="card grid gap-4 p-6" @submit.prevent="sForm.put('/settings/signatures', { preserveScroll: true })">
+            <p class="text-sm leading-relaxed text-slate-600">
+                كل فاتورة صادرة وسند قبض أو صرف وقسيمة راتب تُطبع وعليها «وثيقة موقّعة رقمياً» ورمز تحقق. التحقق من «التحقق من وثيقة» لمدير النظام ولمن يملك صلاحية «المالية ← التحقق من الوثائق الموقّعة» (والقسائم تحتاج معها «صرف الرواتب»).
+            </p>
+            <Toggle v-model="sForm.public_verify" label="التحقق العام: طباعة رمز QR والبصمة وطريقة التحقق، والسماح لأصحاب العلاقة بالتحقق (العميل من بوابته، المتعاقد، الموظف لعهدته وتعويضه)" />
+            <p class="text-xs text-slate-500">فعّله بعد إطلاق النظام على الدومين النهائي: الوثائق المطبوعة قبله لا تحمل رمز QR.</p>
+            <div><Btn type="submit" :loading="sForm.processing">حفظ</Btn></div>
         </form>
     </AppLayout>
 </template>

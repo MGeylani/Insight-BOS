@@ -14,6 +14,7 @@ use App\Models\Payment;
 use App\Models\PayrollLine;
 use App\Models\PayrollRun;
 use App\Models\Reimbursement;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorPayment;
@@ -46,11 +47,16 @@ class DocumentSignatureTest extends TestCase
         $this->seed([CurrencySeeder::class, NumberSequenceSeeder::class]);
         ExchangeRate::create(['currency_code' => 'TRY', 'date' => today(), 'rate' => 40]);
         $this->fin = $this->userWith([
-            'finance.view' => 'all', 'finance.create' => 'all', 'finance.edit' => 'all', 'finance.delete' => 'all',
+            'finance.view' => 'all', 'finance.create' => 'all', 'finance.edit' => 'all', 'finance.delete' => 'all', 'finance.verify' => 'all',
             'crm.view' => 'all', 'crm.create' => 'all', 'crm.edit' => 'all',
         ]);
         $this->client = Client::factory()->create(['name' => 'منبر المنظمات']);
         $this->acc = Account::create(['name' => 'الصندوق', 'type' => 'cash', 'currency' => 'USD', 'opening_balance' => 5000, 'opening_date' => today()->subMonth()]);
+    }
+
+    private function publicMode(): void
+    {
+        Setting::put('signatures.public_verify', true);
     }
 
     private function invoice(float $amount = 1000, bool $issue = true): Invoice
@@ -118,8 +124,43 @@ class DocumentSignatureTest extends TestCase
         $this->assertSame(1, $sig->fresh()->verify_count);
     }
 
+    public function test_internal_mode_by_default_code_only_and_finance_management_verifies(): void
+    {
+        $inv = $this->invoice();
+        $sig = DocumentSigner::sign($inv);
+        $seal = DocumentSigner::seal($sig);
+        $this->assertStringContainsString('وثيقة موقّعة رقمياً من', $seal);
+        $this->assertStringContainsString($sig->formattedCode(), $seal);
+        $this->assertStringNotContainsString('<barcode', $seal);
+        $this->assertStringNotContainsString($sig->fingerprint(), $seal);
+
+        // The page does not exist for anyone else, even finance without the verify permission or the client.
+        $financeOnly = $this->userWith(['finance.view' => 'all']);
+        $this->actingAs($financeOnly)->get('/verify')->assertNotFound();
+        $this->get('/verify/'.$sig->code)->assertNotFound();
+        $this->get('/dashboard')->assertInertia(fn (Assert $a) => $a->where('can_verify', false));
+        $this->actingAs($this->portal($this->client))->get('/verify/'.$sig->code)->assertNotFound();
+        $this->actingAs($this->fin)->get('/dashboard')->assertInertia(fn (Assert $a) => $a->where('can_verify', true));
+        $this->verify($this->fin, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.found', true)->where('result.state', 'valid'));
+
+        // Switched on from the company settings (system admin only).
+        $this->actingAs($this->fin)->put('/settings/signatures', ['public_verify' => true])->assertForbidden();
+        $this->actingAs($this->admin())->put('/settings/signatures', ['public_verify' => true])->assertSessionHasNoErrors();
+        $this->assertTrue(DocumentSigner::publicVerification());
+        $this->assertStringContainsString('<barcode', DocumentSigner::seal($sig));
+        $this->verify($this->portal($this->client), $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.found', true));
+    }
+
+    public function test_statements_are_not_signed(): void
+    {
+        $this->invoice(1000);
+        $this->actingAs($this->fin)->get("/finance/statements/{$this->client->id}/pdf")->assertOk();
+        $this->assertSame(0, DocumentSignature::where('signable_type', 'client')->count());
+    }
+
     public function test_verification_needs_login_and_is_scoped_to_the_people_concerned(): void
     {
+        $this->publicMode();
         $inv = $this->invoice();
         $sig = DocumentSigner::sign($inv);
 
@@ -186,27 +227,9 @@ class DocumentSignatureTest extends TestCase
         $this->verify($this->fin, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.state', 'old_key'));
     }
 
-    public function test_statement_is_signed_per_period(): void
-    {
-        $this->invoice(1000);
-        $q = 'from='.today()->startOfYear()->toDateString().'&to='.today()->toDateString();
-        $this->actingAs($this->fin)->get("/finance/statements/{$this->client->id}/pdf?$q")->assertOk();
-        $this->get("/finance/statements/{$this->client->id}/pdf?$q")->assertOk();
-        $this->get("/finance/statements/{$this->client->id}/pdf?from=2020-01-01&to=".today()->toDateString())->assertOk();
-        $this->assertSame(2, DocumentSignature::where('kind', 'statement')->count());
-        $sig = DocumentSignature::where('kind', 'statement')->where('scope', 'like', today()->startOfYear()->toDateString().'%')->sole();
-        $this->assertSame('1000.00', $sig->payload['amount']);
-
-        $this->verify($this->portal($this->client), $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.state', 'valid')->where('result.kind', 'كشف حساب'));
-        $this->verify($this->fin, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.link', "/finance/statements/{$this->client->id}?$q"));
-
-        // A movement inside the period afterwards: the printed statement no longer matches.
-        $this->receipt(300);
-        $this->verify($this->fin, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.state', 'changed'));
-    }
-
     public function test_payout_vouchers_for_vendors_contractors_advances_and_reimbursements(): void
     {
+        $this->publicMode();
         $vendor = Vendor::create(['name' => 'رامي المونتير', 'type' => 'freelancer']);
         $vp = VendorPayment::create(['number' => 'VP-2026-0001', 'vendor_id' => $vendor->id, 'account_id' => $this->acc->id, 'date' => today(),
             'amount' => 250, 'currency' => 'USD', 'fx_rate' => 1, 'method' => 'transfer', 'status' => 'posted', 'created_by' => $this->fin->id]);
@@ -263,6 +286,7 @@ class DocumentSignatureTest extends TestCase
         $this->actingAs($gm)->post("/hr/payroll/{$run->id}/approve")->assertSessionHasNoErrors();
 
         $line = PayrollLine::sole();
+        $this->publicMode();
         $this->actingAs($pay)->get("/hr/payroll/{$run->id}/payslips")->assertOk();
         $this->get("/hr/payroll/lines/{$line->id}/pdf")->assertOk();
         $sig = DocumentSignature::where('kind', 'payslip')->sole(); // the run's PDF and the single payslip share it
@@ -270,6 +294,14 @@ class DocumentSignatureTest extends TestCase
 
         $this->verify($pay, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.state', 'valid')
             ->where('result.status.label', 'معتمد، بانتظار التسليم')->where('result.link', '/hr/payroll/2026-11'));
+        Setting::put('signatures.public_verify', false);
+        // Internal mode: payroll access alone does not open the page; finance management needs payroll access for payslips.
+        $this->actingAs($pay)->get('/verify/'.$sig->code)->assertNotFound();
+        $this->verify($this->fin, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.found', false));
+        $pay->syncPermissions(['payroll.view' => 'all', 'payroll.pay' => 'all', 'finance.verify' => 'all']);
+        $this->verify($pay->fresh(), $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.found', true));
+
+        $this->publicMode();
         $this->verify($ali, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.found', false)); // staff never see payslips
         $this->verify($hr, $sig->code)->assertInertia(fn (Assert $a) => $a->where('result.found', false));
     }

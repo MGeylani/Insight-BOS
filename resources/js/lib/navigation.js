@@ -8,6 +8,7 @@ import {
 // Client portal accounts see only the item marked `portal: true`; other guests (outside collaborators) the items marked `guest: true`.
 // `children` are the item's inner pages: a tab strip above the page, or (with `side: true`) a menu beside it.
 // `staff: true` hides an item from outside contractors (no attendance or leave for them).
+// `flag` shows an item only when that shared page prop is true (decided on the server).
 export const navigation = [
     {
         label: 'الرئيسية',
@@ -61,7 +62,7 @@ export const navigation = [
         label: 'الإدارة',
         items: [
             { label: 'دليل الاستخدام', href: '/help', icon: LifeBuoy },
-            { label: 'التحقق من وثيقة', href: '/verify', match: '/verify', icon: ShieldCheck },
+            { label: 'التحقق من وثيقة', href: '/verify', match: '/verify', icon: ShieldCheck, flag: 'can_verify' },
             { label: 'التقارير', icon: BarChart3, perm: 'reports.view', soon: true },
             {
                 label: 'الإعدادات', href: '/settings', match: ['/settings', '/admin'], icon: Settings, side: true,
