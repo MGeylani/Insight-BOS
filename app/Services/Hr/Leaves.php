@@ -89,6 +89,8 @@ class Leaves
         }
         $type = LeaveType::where('is_active', true)->findOrFail($data['leave_type_id']);
         $from = Carbon::parse($data['starts_on']);
+        Payroll::assertMonthOpen($from, 'starts_on');
+        Payroll::assertMonthOpen($data['ends_on'] ?? $from, 'ends_on');
         if ($type->unit === 'hour') {
             return self::requestHours($user, $type, $from, $data, $by);
         }
@@ -229,6 +231,8 @@ class Leaves
         if ($r->status !== 'pending') {
             throw ValidationException::withMessages(['status' => 'الطلب ليس بانتظار الاعتماد.']);
         }
+        Payroll::assertMonthOpen($r->starts_on, 'status');
+        Payroll::assertMonthOpen($r->ends_on, 'status');
         DB::transaction(function () use ($r, $by, $note) {
             $r->update(['status' => 'approved', 'decided_by' => $by->id, 'decided_at' => now(), 'decision_note' => $note]);
             if ($r->type->unit === 'hour') {

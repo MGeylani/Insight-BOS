@@ -359,6 +359,10 @@ class Importer
                 $email('email');
                 $enum('employment_type', config('hr.employment_types'), 'full_time');
                 $enum('pay_type', config('hr.pay_types'), 'monthly');
+                // Paid by the hour or by the task = a contractor, never staff on payroll.
+                if ($d['pay_type'] && $d['pay_type'] !== 'monthly') {
+                    $d['employment_type'] = 'freelancer';
+                }
                 $date('hire_date');
                 foreach (['base_salary', 'allowances', 'hourly_cost'] as $k) {
                     $num($k);

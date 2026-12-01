@@ -7,11 +7,11 @@ import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Badge from '@/components/Badge.vue';
 import SelfTabs from '@/components/hr/SelfTabs.vue';
-import { hoursLabel, shiftMonth, thisMonth, weekday } from '@/lib/hr';
+import { hoursLabel, weekday } from '@/lib/hr';
 import { currentPosition } from '@/lib/geo';
 import { Link } from '@inertiajs/vue3';
 
-const props = defineProps({ month: String, days: Array, totals: Object, open: String, today_minutes: Number, settings: Object, privacy_ack: Boolean });
+const props = defineProps({ month: String, months: Array, days: Array, totals: Object, open: String, today_minutes: Number, settings: Object, privacy_ack: Boolean });
 const page = usePage();
 const now = ref(Date.now());
 const loaded = ref(Date.now());
@@ -31,6 +31,9 @@ async function send(url) {
     router.post(url, geo, { ...keep, onFinish: () => (busy.value = false) });
 }
 const go = (m) => router.get('/self/attendance', { month: m }, { preserveState: true });
+// Only open months: this one, and last month until its payroll is approved (newest first).
+const older = computed(() => props.months[props.months.indexOf(props.month) + 1]);
+const newer = computed(() => props.months[props.months.indexOf(props.month) - 1]);
 </script>
 
 <template>
@@ -59,9 +62,9 @@ const go = (m) => router.get('/self/attendance', { month: m }, { preserveState: 
 
         <div class="card overflow-hidden">
             <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3">
-                <button type="button" class="rounded-lg p-1.5 hover:bg-slate-100" @click="go(shiftMonth(month, -1))"><ChevronRight class="size-4" /></button>
+                <button type="button" class="rounded-lg p-1.5 hover:bg-slate-100 disabled:opacity-30" :disabled="!older" @click="go(older)"><ChevronRight class="size-4" /></button>
                 <span class="num font-semibold text-navy">{{ month }}</span>
-                <button type="button" class="rounded-lg p-1.5 hover:bg-slate-100 disabled:opacity-30" :disabled="month >= thisMonth()" @click="go(shiftMonth(month, 1))"><ChevronLeft class="size-4" /></button>
+                <button type="button" class="rounded-lg p-1.5 hover:bg-slate-100 disabled:opacity-30" :disabled="!newer" @click="go(newer)"><ChevronLeft class="size-4" /></button>
             </div>
             <div class="overflow-x-auto">
                 <table class="tbl">

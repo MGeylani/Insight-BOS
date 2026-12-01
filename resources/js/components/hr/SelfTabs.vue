@@ -1,18 +1,18 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3';
-import { CalendarCheck, Palmtree, NotebookPen, IdCard, Award, ShieldCheck, HandCoins, ReceiptText } from '@lucide/vue';
+import { CalendarCheck, Palmtree, NotebookPen, IdCard, Award, ShieldCheck, HandCoins } from '@lucide/vue';
 
 const page = usePage();
 const tabs = [
     { label: 'حضوري', href: '/self/attendance', icon: CalendarCheck },
     { label: 'إجازاتي', href: '/self/leave', icon: Palmtree },
     { label: 'سجل عملي', href: '/self/work-log', icon: NotebookPen },
-    { label: 'سلفي', href: '/self/advances', icon: HandCoins },
-    { label: 'قسائمي', href: '/self/payslips', icon: ReceiptText },
+    // Only when staff may request an advance (payroll setting); no financial records are shown to staff.
+    page.props.advance_requests && { label: 'طلب سلفة', href: '/self/advances', icon: HandCoins },
     { label: 'تقييماتي', href: '/hr/reviews', icon: Award },
     { label: 'ملفي الوظيفي', href: '/hr/me', icon: IdCard },
     { label: 'سياسة الخصوصية', href: '/privacy', icon: ShieldCheck },
-];
+].filter(Boolean);
 const active = (href) => page.url === href || page.url.startsWith(href + '?');
 </script>
 

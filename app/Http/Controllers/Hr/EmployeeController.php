@@ -14,6 +14,7 @@ use App\Services\Storage\Attachments;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -281,6 +282,10 @@ class EmployeeController extends Controller
             'work_days.*' => ['integer', 'between:0,6'],
             'capacity_hours' => ['nullable', 'numeric', 'min:0', 'max:24'],
         ]);
+        // Staff are on a monthly salary; whoever is paid by the hour or by the task is a contractor (a vendor, paid by vouchers).
+        if (($d['employment_type'] ?? null) !== 'freelancer' && ! empty($d['pay_type']) && $d['pay_type'] !== 'monthly') {
+            throw ValidationException::withMessages(['pay_type' => 'الأجر بالساعة أو بالمهمة للمتعاقدين فقط: اختر نوع التوظيف «مستقل» واربطه بمورد.']);
+        }
         $profile = array_intersect_key($d, array_flip(['job_title', 'department_id', 'manager_id', 'employment_type', 'hire_date', 'work_location',
             'personal_email', 'address', 'emergency_name', 'emergency_phone', 'notes', 'base_salary', 'allowances', 'hourly_cost',
             'commission_rate', 'pay_method', 'bank_name', 'bank_account', 'ewallet']));

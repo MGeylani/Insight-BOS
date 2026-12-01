@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Hr\Attendance;
+use App\Services\Hr\Payroll;
 use App\Services\Hr\Employees;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,7 @@ class AttendanceController extends Controller
         $data = $this->validated($request);
         $target = User::findOrFail($data['user_id']);
         abort_unless($this->canEdit($request->user(), $target), 403);
+        Payroll::assertMonthOpen($data['check_in_at'], 'check_in_at');
         Attendance::save(null, $target->id, $data, $request->user());
 
         return back()->with('success', 'أُضيفت الجلسة.');
@@ -59,7 +61,10 @@ class AttendanceController extends Controller
     public function update(Request $request, AttendanceSession $session): RedirectResponse
     {
         abort_unless($this->canEdit($request->user(), $session->user), 403);
-        Attendance::save($session, $session->user_id, $this->validated($request, false), $request->user());
+        $data = $this->validated($request, false);
+        Payroll::assertMonthOpen($session->check_in_at, 'check_in_at');
+        Payroll::assertMonthOpen($data['check_in_at'], 'check_in_at');
+        Attendance::save($session, $session->user_id, $data, $request->user());
 
         return back()->with('success', 'حُفظت الجلسة.');
     }
@@ -67,6 +72,7 @@ class AttendanceController extends Controller
     public function destroy(Request $request, AttendanceSession $session): RedirectResponse
     {
         abort_unless($this->canEdit($request->user(), $session->user), 403);
+        Payroll::assertMonthOpen($session->check_in_at, 'check_in_at');
         $session->delete();
         ActivityLogger::log('hr.attendance_deleted', $session->user, "حذف جلسة حضور {$session->user?->name} يوم {$session->check_in_at->toDateString()}");
 
