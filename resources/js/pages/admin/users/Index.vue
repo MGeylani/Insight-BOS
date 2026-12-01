@@ -66,6 +66,7 @@ const toggle = (u) => {
                                 <Badge v-if="u.is_super_admin" tone="navy">مدير النظام · كل الصلاحيات</Badge>
                                 <Badge v-if="u.is_guest" tone="amber">ضيف · يرى ما شوركه فقط</Badge>
                                 <span v-else class="text-slate-600"><span class="num">{{ u.grants_count }}</span> صلاحية</span>
+                                <Badge v-if="u.two_factor" tone="green" class="ms-1">بخطوتين</Badge>
                             </td>
                             <td class="text-slate-500">{{ formatDateTime(u.last_login_at) }}</td>
                             <td><Badge :tone="u.is_active ? 'green' : 'red'">{{ u.is_active ? 'نشط' : 'موقوف' }}</Badge></td>

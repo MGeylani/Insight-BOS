@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             HandleInertiaRequests::class,
             EnsureUserIsActive::class,
+            \App\Http\Middleware\EnsureTwoFactorEnrolled::class,
             \App\Http\Middleware\RestrictGuests::class,
             \App\Http\Middleware\TouchLastSeen::class,
         ]);

@@ -4,8 +4,9 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
 import Field from '@/components/Field.vue';
+import TwoFactorCard from '@/components/TwoFactorCard.vue';
 
-const props = defineProps({ user: Object, notify: Object });
+const props = defineProps({ user: Object, notify: Object, twoFactor: Object });
 const info = useForm({ name: props.user.name, phone: props.user.phone ?? '' });
 const pwd = useForm({ current_password: '', password: '', password_confirmation: '' });
 const savePwd = () => pwd.put('/profile/password', { preserveScroll: true, onSuccess: () => pwd.reset() });
@@ -18,6 +19,8 @@ const short = { app: 'داخل النظام', mail: 'بريد فوري', digest:
 <template>
     <AppLayout title="حسابي">
         <PageHeader title="حسابي" :subtitle="user.email" />
+        <!-- Required and not set up yet: the reason this person was sent here comes first. -->
+        <TwoFactorCard v-if="twoFactor?.required && !twoFactor.enabled" :state="twoFactor" class="!mt-0 mb-6" />
         <div class="grid gap-6 lg:grid-cols-2">
             <form class="card space-y-5 p-6" @submit.prevent="info.patch('/profile', { preserveScroll: true })">
                 <h2 class="font-semibold text-slate-800">البيانات الشخصية</h2>
@@ -33,6 +36,8 @@ const short = { app: 'داخل النظام', mail: 'بريد فوري', digest:
                 <Btn type="submit" :loading="pwd.processing">تغيير كلمة المرور</Btn>
             </form>
         </div>
+
+        <TwoFactorCard v-if="twoFactor && !(twoFactor.required && !twoFactor.enabled)" :state="twoFactor" />
 
         <form v-if="notify" class="card mt-6 overflow-hidden" @submit.prevent="prefs.put('/profile/notifications', { preserveScroll: true })">
             <div class="flex flex-wrap items-end gap-3 border-b border-slate-100 px-6 py-4">

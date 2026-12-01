@@ -42,6 +42,8 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
                 'link' => fn () => $request->session()->get('link'),
+                // Two-step sign-in recovery codes, shown once right after they are made.
+                'recovery_codes' => fn () => $request->session()->get('recovery_codes'),
             ],
             'advance_requests' => fn () => $user && \App\Services\Hr\AdvanceRequests::enabled(),
             // «التحقق من وثيقة» in the menu: finance management always; everyone once public verification is on.

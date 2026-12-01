@@ -6,13 +6,14 @@ import Btn from '@/components/Btn.vue';
 import Field from '@/components/Field.vue';
 import Toggle from '@/components/Toggle.vue';
 
-const props = defineProps({ company: Object, quotes: Object, contracts: Object, invoices: Object, portal: Object, signatures: Object });
+const props = defineProps({ company: Object, quotes: Object, contracts: Object, invoices: Object, portal: Object, signatures: Object, security: Object });
 const form = useForm({ ...props.company });
 const qForm = useForm({ ...props.quotes });
 const cForm = useForm({ ...props.contracts });
 const iForm = useForm({ ...props.invoices });
 const pForm = useForm({ ...props.portal });
 const sForm = useForm({ ...props.signatures });
+const secForm = useForm({ ...props.security });
 const fields = [
     { key: 'name', label: 'الاسم التجاري', required: true },
     { key: 'legal_name', label: 'الاسم القانوني' },
@@ -93,6 +94,16 @@ const fields = [
             <Toggle v-model="sForm.public_verify" label="التحقق العام: طباعة رمز QR والبصمة وطريقة التحقق، والسماح لأصحاب العلاقة بالتحقق (العميل من بوابته، المتعاقد، الموظف لعهدته وتعويضه)" />
             <p class="text-xs text-slate-500">فعّله بعد إطلاق النظام على الدومين النهائي: الوثائق المطبوعة قبله لا تحمل رمز QR.</p>
             <div><Btn type="submit" :loading="sForm.processing">حفظ</Btn></div>
+        </form>
+
+        <h2 class="mb-3 mt-8 text-lg font-semibold text-navy">الأمان</h2>
+        <form class="card grid gap-4 p-6" @submit.prevent="secForm.put('/settings/security', { preserveScroll: true })">
+            <Toggle v-model="secForm.two_factor_managers" label="إلزام مدير النظام والمدراء بالتحقق بخطوتين عند الدخول" />
+            <p class="text-xs leading-relaxed text-slate-500">
+                «المدراء» = كل من يملك صلاحية إدارة المستخدمين أو الإعدادات أو التخزين، أو تعديل المالية أو إلغائها أو اعتمادها، أو إعداد الرواتب أو اعتمادها أو صرفها.
+                من لم يفعّله منهم يُطلب منه ذلك عند دخوله التالي قبل أي صفحة أخرى. بقية الفريق يستطيعون تفعيله اختيارياً من «حسابي».
+            </p>
+            <div><Btn type="submit" :loading="secForm.processing">حفظ</Btn></div>
         </form>
     </AppLayout>
 </template>

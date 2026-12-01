@@ -42,6 +42,7 @@ class CompanyController extends Controller
                 'link_days' => (int) Deliverables::setting('link_days'),
             ],
             'signatures' => ['public_verify' => DocumentSigner::publicVerification()],
+            'security' => ['two_factor_managers' => \App\Services\Auth\TwoFactor::enforced()],
         ]);
     }
 
