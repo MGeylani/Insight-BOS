@@ -35,6 +35,7 @@ function applyTemplate() {
     form.role_template_id = t.id;
 }
 
+const resetTwoFactor = () => confirm(`إعادة ضبط التحقق بخطوتين لـ ${props.user.name}؟ يُطلب منه إعداده من جديد (لهاتف مفقود مثلاً).`) && router.post(`/admin/users/${props.user.id}/two-factor/reset`, {}, { preserveScroll: true });
 const sendLink = () => confirm(`إرسال رابط تعيين كلمة المرور إلى ${props.user.email}؟`) && router.post(`/admin/users/${props.user.id}/invite`, {}, { preserveScroll: true });
 const submit = () => {
     if (editing.value) form.put(`/admin/users/${props.user.id}`);
@@ -47,6 +48,7 @@ const submit = () => {
         <PageHeader :title="editing ? `تعديل: ${user.name}` : 'مستخدم جديد'" subtitle="البيانات الأساسية ثم الصلاحيات لكل موديول.">
             <template #actions>
                 <Btn v-if="editing && user.is_active && !user.is_super_admin" variant="secondary" @click="sendLink"><Send class="size-4" /> إرسال رابط كلمة المرور</Btn>
+                <Btn v-if="editing && user.two_factor" variant="secondary" @click="resetTwoFactor">إعادة ضبط التحقق بخطوتين</Btn>
                 <Btn variant="secondary" href="/admin/users">إلغاء</Btn>
                 <Btn :loading="form.processing" @click="submit">حفظ</Btn>
             </template>

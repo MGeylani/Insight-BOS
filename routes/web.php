@@ -102,7 +102,10 @@ Route::middleware('guest')->group(function () {
     Route::get('forgot-password', [PasswordResetController::class, 'request'])->name('password.request');
     Route::post('forgot-password', [PasswordResetController::class, 'email'])->middleware('throttle:6,1')->name('password.email');
     Route::get('reset-password/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
-    Route::post('reset-password', [PasswordResetController::class, 'update'])->name('password.update');
+    Route::post('reset-password', [PasswordResetController::class, 'update'])->middleware('throttle:6,1')->name('password.update');
+    // Two-step sign-in: the code after the password (LoginController).
+    Route::get('two-factor-challenge', [LoginController::class, 'challenge'])->name('two-factor.challenge');
+    Route::post('two-factor-challenge', [LoginController::class, 'verify'])->middleware('throttle:20,1')->name('two-factor.verify');
 });
 
 Route::middleware('auth')->group(function () {
@@ -152,6 +155,13 @@ Route::middleware('auth')->group(function () {
         abort(403);
     })->name('settings.home');
     Route::put('profile/password', [ProfileController::class, 'password'])->middleware('throttle:6,1')->name('profile.password');
+    // «حسابي ← التحقق بخطوتين» (TwoFactorController).
+    Route::middleware('throttle:10,1')->group(function () {
+        Route::post('profile/two-factor', [\App\Http\Controllers\TwoFactorController::class, 'begin'])->name('two-factor.begin');
+        Route::post('profile/two-factor/confirm', [\App\Http\Controllers\TwoFactorController::class, 'confirm'])->name('two-factor.confirm');
+        Route::post('profile/two-factor/recovery-codes', [\App\Http\Controllers\TwoFactorController::class, 'recoveryCodes'])->name('two-factor.recovery');
+        Route::delete('profile/two-factor', [\App\Http\Controllers\TwoFactorController::class, 'disable'])->name('two-factor.disable');
+    });
 
     // Attachments on any record; access follows the record's own permissions (checked in the controller).
     Route::post('attachments', [AttachmentController::class, 'store'])->middleware('throttle:60,1')->name('attachments.store');
@@ -731,6 +741,7 @@ Route::middleware('auth')->group(function () {
             Route::put('users/{user}', [UserController::class, 'update'])->name('users.update');
             Route::post('users/{user}/toggle', [UserController::class, 'toggle'])->name('users.toggle');
             Route::post('users/{user}/invite', [UserController::class, 'invite'])->middleware('throttle:10,1')->name('users.invite');
+            Route::post('users/{user}/two-factor/reset', [\App\Http\Controllers\TwoFactorController::class, 'reset'])->name('users.two-factor.reset');
 
             Route::get('roles', [RoleTemplateController::class, 'index'])->name('roles.index');
             Route::post('roles', [RoleTemplateController::class, 'store'])->name('roles.store');
@@ -770,6 +781,7 @@ Route::middleware('auth')->group(function () {
             Route::put('invoice-defaults', [CompanyController::class, 'updateInvoices'])->name('invoice-defaults.update');
             Route::put('portal', [CompanyController::class, 'updatePortal'])->name('portal.update');
             Route::put('signatures', [CompanyController::class, 'updateSignatures'])->name('signatures.update');
+            Route::put('security', [\App\Http\Controllers\TwoFactorController::class, 'settings'])->name('security.update');
             Route::get('service-categories', [ServiceCategoryController::class, 'index'])->name('service-categories');
             Route::post('service-categories', [ServiceCategoryController::class, 'store'])->name('service-categories.store');
             Route::put('service-categories/{serviceCategory}', [ServiceCategoryController::class, 'update'])->name('service-categories.update');

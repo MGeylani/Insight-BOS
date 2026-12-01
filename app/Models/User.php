@@ -19,7 +19,7 @@ class User extends Authenticatable
 
     protected $fillable = ['name', 'email', 'password', 'phone', 'is_active', 'role_template_id', 'capacity_hours', 'work_days'];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 
     /** @var array<string, string>|null */
     private ?array $permissionCache = null;
@@ -39,6 +39,10 @@ class User extends Authenticatable
             'is_super_admin' => 'boolean',
             'is_guest' => 'boolean',
             'sidebar_collapsed' => 'boolean',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'encrypted:array',
+            'two_factor_confirmed_at' => 'datetime',
+            'two_factor_last_step' => 'integer',
             'capacity_hours' => 'float',
             'work_days' => 'array',
             'notify_prefs' => 'array',

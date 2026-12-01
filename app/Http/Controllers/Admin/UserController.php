@@ -35,6 +35,7 @@ class UserController extends Controller
                 'is_guest' => (bool) $u->is_guest,
                 'template' => $u->roleTemplate?->name,
                 'grants_count' => $u->grants_count,
+                'two_factor' => $u->two_factor_confirmed_at !== null,
                 'last_login_at' => $u->last_login_at?->toIso8601String(),
             ]);
 
@@ -82,6 +83,7 @@ class UserController extends Controller
                 'is_active' => $user->is_active,
                 'is_super_admin' => $user->is_super_admin,
                 'is_guest' => (bool) $user->is_guest,
+                'two_factor' => \App\Services\Auth\TwoFactor::enabled($user),
                 'role_template_id' => $user->role_template_id,
                 'permissions' => (object) $user->permissionMap(),
             ],

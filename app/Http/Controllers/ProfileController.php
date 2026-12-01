@@ -17,6 +17,14 @@ class ProfileController extends Controller
 
         return Inertia::render('profile/Edit', [
             'user' => $user->only('name', 'email', 'phone'),
+            // «التحقق بخطوتين» (not for guests and portal accounts).
+            'twoFactor' => $user->is_guest ? null : [
+                'enabled' => \App\Services\Auth\TwoFactor::enabled($user),
+                'required' => \App\Services\Auth\TwoFactor::required($user),
+                'since' => $user->two_factor_confirmed_at?->toDateString(),
+                'recovery_left' => \App\Services\Auth\TwoFactor::recoveryLeft($user),
+                'pending' => \App\Services\Auth\TwoFactor::pending($user),
+            ],
             // Portal accounts get their client emails only; no notification preferences.
             'notify' => $user->isPortal() ? null : [
                 'prefs' => \App\Services\Mail\NotificationPrefs::of($user),
