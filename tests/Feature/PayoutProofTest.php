@@ -20,6 +20,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
+use App\Http\Middleware\PreventDuplicateSubmit;
 use Tests\TestCase;
 
 class PayoutProofTest extends TestCase
@@ -76,7 +77,8 @@ class PayoutProofTest extends TestCase
         $this->assertSame(0, PayoutProofs::missingCount());
         $this->get("/finance/vendors/{$this->vendor->id}")->assertInertia(fn (Assert $a) => $a->where('payments.0.proofs.0.name', 'voucher.jpg'));
 
-        // A reversed payment is not «missing» any more.
+        // A reversed payment is not «missing» any more. (Same form again: past the duplicate-submit window.)
+        $this->travel(PreventDuplicateSubmit::SECONDS + 1)->seconds();
         $this->pay()->assertSessionHasNoErrors();
         $this->assertSame(1, PayoutProofs::missingCount());
         $this->post('/finance/vendor-payments/'.VendorPayment::latest('id')->first()->id.'/reverse', ['reason' => 'خطأ'])->assertSessionHasNoErrors();

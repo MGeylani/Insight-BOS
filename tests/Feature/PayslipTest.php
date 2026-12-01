@@ -165,6 +165,9 @@ class PayslipTest extends TestCase
         $this->assertSame(1, Attachment::where('attachable_type', 'expense')->where('attachable_id', $e->id)->count()); // the signed payslip, kept in finance
         $this->assertSame(0.0, \App\Models\Advance::first()->balance());
         // Once handed over the line is closed, and the run is not paid until everyone is.
+        // (The same form again within seconds is stopped earlier as a duplicate; past that window the line itself refuses.)
+        $this->deliver($run, $this->ali)->assertSessionHas('error');
+        $this->travel(\App\Http\Middleware\PreventDuplicateSubmit::SECONDS + 1)->seconds();
         $this->deliver($run, $this->ali)->assertSessionHasErrors('line');
         $this->actingAs($this->fin)->put("/hr/payroll/lines/{$l->id}", ['payment_method' => 'transfer'])->assertSessionHasErrors('line');
         $this->assertSame('approved', $run->fresh()->status);
