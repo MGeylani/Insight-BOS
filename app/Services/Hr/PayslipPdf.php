@@ -3,8 +3,10 @@
 namespace App\Services\Hr;
 
 use App\Models\PayrollLine;
+use App\Models\PayrollRun;
 use App\Services\Pdf\PdfRenderer;
 use App\Services\Sales\QuotePdf;
+use App\Services\Signatures\DocumentSigner;
 
 /** Payslips as a branded PDF, printed by finance and signed by the employee on receipt (never shown to staff). */
 class PayslipPdf
@@ -18,7 +20,7 @@ class PayslipPdf
         return self::MONTHS[$p->month - 1].' '.$p->year;
     }
 
-    public static function runFilename(\App\Models\PayrollRun $run): string
+    public static function runFilename(PayrollRun $run): string
     {
         return "قسائم-رواتب-{$run->month()}.pdf";
     }
@@ -86,7 +88,9 @@ class PayslipPdf
     /** One payslip, or a whole run (one page each, to print and have signed). @param iterable<PayrollLine>|PayrollLine $lines */
     public static function render(iterable|PayrollLine $lines): string
     {
-        $slips = collect($lines instanceof PayrollLine ? [$lines] : $lines)->map(fn (PayrollLine $l) => self::data($l))->values()->all();
+        // Each payslip is signed on its own page (the run's PDF is many documents, so no code in the shared footer).
+        $slips = collect($lines instanceof PayrollLine ? [$lines] : $lines)
+            ->map(fn (PayrollLine $l) => self::data($l) + ['seal' => DocumentSigner::seal(DocumentSigner::sign($l))])->values()->all();
         $co = QuotePdf::company();
         $html = view('pdf.payslip', ['slips' => $slips])->render();
         $first = $slips[0];

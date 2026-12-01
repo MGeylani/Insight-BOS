@@ -28,6 +28,7 @@ class ReimbursementController extends Controller
             'accounts' => Account::where('is_active', true)->orderBy('sort')->orderBy('name')->get(['id', 'name', 'currency']),
             'can' => [
                 'pay' => $request->user()->permissionScope('finance.create') === 'all',
+                'print' => true, // the page itself needs finance.view «all»
                 'reverse' => $request->user()->permissionScope('finance.delete') === 'all',
             ],
         ]);

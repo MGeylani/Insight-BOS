@@ -19,8 +19,7 @@ $m = fn ($v) => number_format((float) $v, 2);
     .amount { font-size: 20pt; font-weight: bold; color: #00027C; }
     .alloc th { background: #00027C; color: #fff; padding: 5pt; font-size: 9pt; text-align: right; }
     .alloc td { padding: 5pt; border-bottom: 0.6pt solid #e2e8f0; }
-    .sign td { width: 50%; padding-top: 30pt; color: #64748b; font-size: 9pt; }
-    .line { border-bottom: 0.8pt solid #94a3b8; height: 20pt; }
+    .sign td.s { border-top: 0.8pt solid #64748b; padding-top: 4pt; color: #64748b; font-size: 9pt; }
 </style>
 </head>
 <body>
@@ -60,11 +59,13 @@ $m = fn ($v) => number_format((float) $v, 2);
 </table>
 <?php } ?>
 
-<table class="sign" width="100%">
+<table class="sign" width="100%" style="margin-top: 44pt; border-collapse: separate; border-spacing: 14pt 0;">
     <tr>
-        <td><div class="line"></div>المستلم<?= $d['by'] ? ': '.e($d['by']) : '' ?></td>
-        <td><div class="line"></div>التوقيع والختم</td>
+        <td class="s" width="50%">المستلم<?= $d['by'] ? ': '.e($d['by']) : '' ?></td>
+        <td class="s" width="50%">التوقيع والختم</td>
     </tr>
 </table>
+<?= $d['seal'] ?? '' ?>
+
 </body>
 </html>

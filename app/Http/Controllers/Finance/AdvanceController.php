@@ -64,6 +64,7 @@ class AdvanceController extends Controller
             'kinds' => config('finance.advance_kinds'),
             'statuses' => config('finance.expense_statuses'),
             'can' => [
+                'print' => $this->all($request),
                 'return' => $advance->isPosted() && $this->all($request, 'finance.edit'),
                 'reverse' => $advance->isPosted() && $this->all($request, 'finance.delete'),
                 'spend' => $advance->isPosted() && ((int) $advance->user_id === $user->id ? $user->hasPermission('finance.expense') : $this->all($request, 'finance.create')),

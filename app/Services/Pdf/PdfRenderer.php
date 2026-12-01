@@ -74,10 +74,13 @@ class PdfRenderer
         return $mpdf->Output('', Destination::STRING_RETURN);
     }
 
-    /** Branded footer: gradient strip, company contact line and page numbers. */
-    public static function footer(string $contactLine): string
+    /** Branded footer: gradient strip, company contact line, the verification code (signed documents) and page numbers. */
+    public static function footer(string $contactLine, ?string $code = null): string
     {
         $contact = htmlspecialchars($contactLine, ENT_QUOTES, 'UTF-8');
+        if ($code !== null) {
+            $contact .= ' · رمز التحقق '."\u{202A}".htmlspecialchars($code, ENT_QUOTES, 'UTF-8')."\u{202C}";
+        }
 
         return '<div style="height:2.5pt;background:linear-gradient(to left,#00027C,#0082F6,#00BEF2);margin-bottom:4pt"></div>'
             .'<table width="100%" style="font-family:madani;font-size:8pt;color:#64748b"><tr>'

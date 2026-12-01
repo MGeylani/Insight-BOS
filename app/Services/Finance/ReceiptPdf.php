@@ -5,6 +5,7 @@ namespace App\Services\Finance;
 use App\Models\Payment;
 use App\Services\Pdf\PdfRenderer;
 use App\Services\Sales\QuotePdf;
+use App\Services\Signatures\DocumentSigner;
 
 /** Branded receipt voucher (سند قبض) or refund voucher (سند ردّ). Reversed vouchers carry a «معكوس» watermark. */
 class ReceiptPdf
@@ -13,7 +14,9 @@ class ReceiptPdf
     {
         $p->loadMissing('client', 'account', 'allocations.invoice:id,number,currency', 'creator:id,name');
         $co = QuotePdf::company();
+        $sig = DocumentSigner::sign($p);
         $html = view('pdf.receipt', ['d' => [
+            'seal' => DocumentSigner::seal($sig),
             'logo' => resource_path('pdf/logo.png'),
             'company' => $co,
             'title' => $p->isReceipt() ? 'سند قبض' : 'سند ردّ مبلغ',
@@ -35,7 +38,7 @@ class ReceiptPdf
             'title' => $p->number,
             'author' => $co['name'],
             'watermark' => $p->isPosted() ? null : 'معكوس',
-            'footer' => PdfRenderer::footer(implode(' · ', array_filter([$co['name'], $co['website'], $co['email'], $co['phone']]))),
+            'footer' => PdfRenderer::footer(implode(' · ', array_filter([$co['name'], $co['website'], $co['email'], $co['phone']])), $sig->formattedCode()),
         ]);
     }
 }
