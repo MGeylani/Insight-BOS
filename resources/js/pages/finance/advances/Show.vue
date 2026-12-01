@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { Plus, Undo2, Ban } from '@lucide/vue';
+import { Plus, Undo2, Ban, Printer } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -30,6 +30,7 @@ const reverse = () => confirm('عكس العهدة؟ تُلغى ويعود ال�
         <PageHeader :title="`${kinds[a.kind]} ${a.number}`" :subtitle="`${a.user?.name} · ${formatDate(a.date)} · من ${a.account}` + (a.kind === 'salary_advance' ? ` · تُسترد من الراتب ${a.repay_mode === 'instalments' ? `على ${a.instalments} أقساط` : 'دفعة واحدة'} من ${a.repay_from}` : '')">
             <template #actions>
                 <Btn v-if="can.spend && a.balance > 0" variant="secondary" href="/finance/expenses/create"><Plus class="size-4" /> مصروف من العهدة</Btn>
+                <a v-if="can.print" :href="`/finance/advances/${a.id}/pdf`" target="_blank" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><Printer class="size-4" /> سند الصرف</a>
                 <Btn v-if="can.return && a.balance > 0" @click="openReturn"><Undo2 class="size-4" /> إرجاع / خصم</Btn>
                 <Btn v-if="can.reverse" variant="ghost" class="!text-red-600" @click="reverse"><Ban class="size-4" /> عكس</Btn>
             </template>

@@ -28,6 +28,7 @@ use App\Http\Controllers\Finance\ExpenseController;
 use App\Http\Controllers\Finance\FinanceReportController;
 use App\Http\Controllers\Finance\InvoiceController;
 use App\Http\Controllers\Finance\PaymentController;
+use App\Http\Controllers\Finance\PayoutVoucherController;
 use App\Http\Controllers\Finance\ReceivablesController;
 use App\Http\Controllers\Finance\ReimbursementController;
 use App\Http\Controllers\Finance\VendorController;
@@ -74,6 +75,7 @@ use App\Http\Controllers\Tasks\TemplateController;
 use App\Http\Controllers\Tasks\TimeController;
 use App\Http\Controllers\Tasks\TimesheetController;
 use App\Http\Controllers\Tasks\WorkloadController;
+use App\Http\Controllers\VerifyController;
 use Illuminate\Support\Facades\Route;
 
 // Intake forms: public ones open without signing in; internal ones send guests to the login page.
@@ -124,6 +126,10 @@ Route::middleware('auth')->group(function () {
         Route::get('files', 'files')->name('files');
         Route::get('files/{attachment}', 'file')->name('file');
     });
+
+    // Verifying a signed financial document (the QR code on its PDF). Scoped to the people it concerns, in the controller.
+    Route::get('verify', [VerifyController::class, 'index'])->name('verify');
+    Route::get('verify/{code}', [VerifyController::class, 'show'])->where('code', '[A-Za-z0-9\-]{1,40}')->middleware('throttle:30,1')->name('verify.show');
 
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -343,6 +349,10 @@ Route::middleware('auth')->group(function () {
         Route::get('reimbursements', [ReimbursementController::class, 'index'])->name('reimbursements.index');
         Route::post('reimbursements', [ReimbursementController::class, 'store'])->name('reimbursements.store');
         Route::post('reimbursements/{reimbursement}/reverse', [ReimbursementController::class, 'reverse'])->name('reimbursements.reverse');
+        // Printed payment vouchers (finance.view «all», checked in the controller).
+        Route::get('vendor-payments/{payment}/pdf', [PayoutVoucherController::class, 'vendorPayment'])->name('vendor-payments.pdf');
+        Route::get('advances/{advance}/pdf', [PayoutVoucherController::class, 'advance'])->name('advances.pdf');
+        Route::get('reimbursements/{reimbursement}/pdf', [PayoutVoucherController::class, 'reimbursement'])->name('reimbursements.pdf');
         // Budgets: finance or project budget managers (checked in the controller).
         Route::get('budgets', [BudgetController::class, 'index'])->name('budgets.index');
         Route::get('budgets/create', [BudgetController::class, 'create'])->name('budgets.create');

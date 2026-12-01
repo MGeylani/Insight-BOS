@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
-import { HandCoins, Undo2 } from '@lucide/vue';
+import { HandCoins, Undo2, Printer } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -61,7 +61,7 @@ const reverse = (r) => confirm('عكس هذا التعويض؟ تعود المص
                     <tr v-for="r in recent" :key="r.id" :class="{ 'opacity-50 line-through': r.status === 'reversed' }">
                         <td class="text-slate-600">{{ formatDate(r.date) }}</td><td>{{ r.user }}</td><td class="num font-semibold">{{ money(r.amount, r.currency) }}</td>
                         <td class="text-slate-600">{{ r.account }}</td><td class="num text-slate-600">{{ r.expenses_count }}</td>
-                        <td><Btn v-if="can.reverse && r.status === 'posted'" size="sm" variant="ghost" @click="reverse(r)"><Undo2 class="size-3.5" /></Btn><Badge v-if="r.status === 'reversed'" tone="slate">معكوس</Badge></td>
+                        <td class="whitespace-nowrap"><a v-if="can.print" :href="`/finance/reimbursements/${r.id}/pdf`" target="_blank" class="inline-flex rounded-lg p-1.5 text-slate-600 hover:bg-slate-100" title="سند الصرف"><Printer class="size-3.5" /></a><Btn v-if="can.reverse && r.status === 'posted'" size="sm" variant="ghost" @click="reverse(r)"><Undo2 class="size-3.5" /></Btn><Badge v-if="r.status === 'reversed'" tone="slate">معكوس</Badge></td>
                     </tr>
                 </tbody>
             </table>

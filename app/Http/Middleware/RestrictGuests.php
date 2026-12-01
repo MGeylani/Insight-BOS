@@ -23,7 +23,7 @@ class RestrictGuests
         'tasks.comments.store', 'tasks.comments.update', 'tasks.comments.destroy', 'tasks.comments.resolve',
         'tasks.checklists.items.update', 'tasks.views.store', 'tasks.views.update', 'tasks.views.destroy',
         'tasks.proof', 'tasks.proof.comment', 'tasks.proof.update', 'tasks.proof.destroy', 'tasks.proof.version',
-        'forms.show', 'forms.submit',
+        'forms.show', 'forms.submit', 'verify', 'verify.show',
     ];
 
     public function handle(Request $request, Closure $next): Response

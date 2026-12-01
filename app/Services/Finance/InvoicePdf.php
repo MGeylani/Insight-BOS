@@ -5,6 +5,7 @@ namespace App\Services\Finance;
 use App\Models\Invoice;
 use App\Services\Pdf\PdfRenderer;
 use App\Services\Sales\QuotePdf;
+use App\Services\Signatures\DocumentSigner;
 
 /** Branded PDF of an invoice. Watermarks: draft «مسودة», cancelled «ملغاة», paid «مدفوعة». */
 class InvoicePdf
@@ -17,6 +18,9 @@ class InvoicePdf
     public static function render(Invoice $invoice): string
     {
         $d = self::data($invoice);
+        // Drafts are not documents yet: no signature until the invoice is issued.
+        $sig = $invoice->isDraft() ? null : DocumentSigner::sign($invoice);
+        $d['seal'] = $sig ? DocumentSigner::seal($sig) : '';
         $html = view('pdf.invoice', ['d' => $d])->render();
         $co = $d['company'];
 
@@ -29,7 +33,7 @@ class InvoicePdf
                 'paid' => 'مدفوعة',
                 default => null,
             },
-            'footer' => PdfRenderer::footer(implode(' · ', array_filter([$co['name'], $co['website'], $co['email'], $co['phone']]))),
+            'footer' => PdfRenderer::footer(implode(' · ', array_filter([$co['name'], $co['website'], $co['email'], $co['phone']])), $sig?->formattedCode()),
         ]);
     }
 

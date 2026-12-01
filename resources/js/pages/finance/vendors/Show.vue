@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { Plus, HandCoins, Pencil, Archive, Ban, Phone, Mail } from '@lucide/vue';
+import { Plus, HandCoins, Pencil, Archive, Ban, Phone, Mail, Printer } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -93,7 +93,10 @@ const archive = () => confirm('أرشفة المورد؟') && router.delete(`/fi
                                 <p v-if="p.status === 'reversed'" class="text-xs text-slate-500">معكوسة: {{ p.reverse_reason }}</p>
                                 <p v-else-if="p.unallocated > 0" class="text-xs text-amber-700">غير مسوّى منها {{ money(p.unallocated, p.currency) }} (دفعة مقدّمة)</p>
                             </div>
-                            <Btn v-if="can.reverse && p.status === 'posted'" size="sm" variant="ghost" class="!text-red-600" @click="reversing = p; revForm.reset()"><Ban class="size-3.5" /> عكس</Btn>
+                            <div class="flex shrink-0 items-center gap-1">
+                                <a v-if="can.print" :href="`/finance/vendor-payments/${p.id}/pdf`" target="_blank" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-600 hover:bg-slate-100" title="سند الصرف للطباعة والتوقيع"><Printer class="size-3.5" /> السند</a>
+                                <Btn v-if="can.reverse && p.status === 'posted'" size="sm" variant="ghost" class="!text-red-600" @click="reversing = p; revForm.reset()"><Ban class="size-3.5" /> عكس</Btn>
+                            </div>
                         </li>
                         <li v-if="!payments.length" class="px-5 py-6 text-center text-slate-500">لا دفعات بعد.</li>
                     </ul>

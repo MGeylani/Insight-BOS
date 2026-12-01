@@ -117,6 +117,7 @@ $ltr = fn ($v) => "\u{202A}".e($v)."\u{202C}";
         </tr>
     </table>
 </div>
+<?= $d['seal'] ?? '' ?>
 <?php } ?>
 </body>
 </html>

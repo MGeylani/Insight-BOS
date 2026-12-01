@@ -154,6 +154,8 @@ $hasTax = $t['tax'] > 0;
 <div class="section"><h3>ملاحظات</h3><div><?= nl2br(e($q['notes'])) ?></div></div>
 <?php } ?>
 
+<?= $d['seal'] ?? '' ?>
+
 <p class="small muted" style="margin-top: 22pt; text-align: center;">شكراً لتعاملكم مع <?= e($co['name']) ?></p>
 
 </body>

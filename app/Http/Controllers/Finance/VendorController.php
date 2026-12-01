@@ -58,6 +58,7 @@ class VendorController extends Controller
             'statuses' => config('finance.expense_statuses'),
             'can' => [
                 'pay' => $all,
+                'print' => $user->permissionScope('finance.view') === 'all',
                 'reverse' => $user->permissionScope('finance.delete') === 'all',
                 'edit' => $user->hasPermission('finance.edit'),
                 'bill' => $user->hasPermission('finance.expense') || $user->hasPermission('finance.create'),

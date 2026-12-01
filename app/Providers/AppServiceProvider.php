@@ -83,6 +83,8 @@ class AppServiceProvider extends ServiceProvider
             'deliverable' => Deliverable::class,
             'payroll_run' => \App\Models\PayrollRun::class,
             'advance_request' => \App\Models\AdvanceRequest::class,
+            'payroll_line' => \App\Models\PayrollLine::class,
+            'document_signature' => \App\Models\DocumentSignature::class,
         ]);
 
         Password::defaults(fn () => Password::min(10)->letters()->numbers());

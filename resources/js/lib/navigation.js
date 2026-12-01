@@ -61,6 +61,7 @@ export const navigation = [
         label: 'الإدارة',
         items: [
             { label: 'دليل الاستخدام', href: '/help', icon: LifeBuoy },
+            { label: 'التحقق من وثيقة', href: '/verify', match: '/verify', icon: ShieldCheck },
             { label: 'التقارير', icon: BarChart3, perm: 'reports.view', soon: true },
             {
                 label: 'الإعدادات', href: '/settings', match: ['/settings', '/admin'], icon: Settings, side: true,

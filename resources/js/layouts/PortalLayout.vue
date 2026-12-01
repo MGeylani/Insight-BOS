@@ -2,7 +2,7 @@
 // The client portal's frame: Insight Media's identity, the client's name and the portal sections.
 import { computed, ref, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { Home, Briefcase, PackageCheck, ReceiptText, MessageSquarePlus, FolderOpen, LogOut, KeyRound, CircleCheck, TriangleAlert, Menu, X } from '@lucide/vue';
+import { Home, Briefcase, PackageCheck, ReceiptText, MessageSquarePlus, FolderOpen, LogOut, KeyRound, CircleCheck, TriangleAlert, Menu, X, ShieldCheck } from '@lucide/vue';
 
 const props = defineProps({ title: String, client: Object, section: String, nav: Object });
 const page = usePage();
@@ -17,6 +17,7 @@ const items = computed(() => [
     ...(props.nav?.finance ? [{ key: 'invoices', label: 'الفواتير والحساب', href: '/portal/invoices', icon: ReceiptText }] : []),
     { key: 'requests', label: 'طلب جديد', href: '/portal/requests', icon: MessageSquarePlus },
     { key: 'files', label: 'الملفات', href: '/portal/files', icon: FolderOpen },
+    ...(props.nav?.finance ? [{ key: 'verify', label: 'التحقق من وثيقة', href: '/verify', icon: ShieldCheck }] : []),
 ]);
 
 const toast = ref(null);
