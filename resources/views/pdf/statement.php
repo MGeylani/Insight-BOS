@@ -63,7 +63,5 @@ $s = $d['statement'];
     </tbody>
 </table>
 <p class="muted" style="font-size: 8pt; margin-top: 8pt;">المبالغ في أعمدة مدين ودائن والرصيد بالدولار الأمريكي بسعر صرف كل مستند. أُعدّ في <span class="num"><?= e($d['generated']) ?></span>.</p>
-<?= $d['seal'] ?? '' ?>
-
 </body>
 </html>

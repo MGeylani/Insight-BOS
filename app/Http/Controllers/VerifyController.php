@@ -14,14 +14,16 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * «التحقق من وثيقة»: the QR code of every signed financial document opens /verify/{code}. Login required; the
- * details show only to the people the document concerns (DocumentSigner::canView), and an unknown code and
- * someone else's document get the same «not found», so a code reveals nothing to anyone else.
+ * «التحقق من وثيقة»: type the code printed on a signed financial document (or, once public verification is switched
+ * on, scan its QR code, which opens /verify/{code}). Login required. Until then the page exists only for the system
+ * admin and finance.verify (404 for everyone else); afterwards the details also show to the people the document
+ * concerns (DocumentSigner::canView). An unknown code and someone else's document get the same «not found».
  */
 class VerifyController extends Controller
 {
     public function index(Request $request): Response|RedirectResponse
     {
+        abort_unless(DocumentSigner::canVerify($request->user()), 404);
         if ($code = trim((string) $request->query('code'))) {
             return redirect('/verify/'.DocumentSigner::normalize($code));
         }
@@ -31,6 +33,7 @@ class VerifyController extends Controller
 
     public function show(Request $request, string $code): Response
     {
+        abort_unless(DocumentSigner::canVerify($request->user()), 404);
         $sig = DocumentSigner::find($code);
         $user = $request->user();
         if (! $sig || ! DocumentSigner::canView($user, $sig)) {
@@ -69,7 +72,7 @@ class VerifyController extends Controller
     private function link(User $user, DocumentSignature $sig): ?string
     {
         if ($user->isPortal()) {
-            return Portal::financeShown() && in_array($sig->kind, ['invoice', 'receipt', 'refund', 'statement'], true) ? '/portal/invoices' : null;
+            return Portal::financeShown() && in_array($sig->kind, ['invoice', 'receipt', 'refund'], true) ? '/portal/invoices' : null;
         }
         $doc = DocumentSigner::document($sig);
         if (! $doc) {
@@ -80,7 +83,6 @@ class VerifyController extends Controller
         return match ($sig->kind) {
             'invoice' => $doc->isVisibleTo($user, 'finance.view') ? "/finance/invoices/{$doc->id}" : null,
             'receipt', 'refund' => $doc->isVisibleTo($user, 'finance.view') ? "/finance/payments/{$doc->id}" : null,
-            'statement' => $all ? "/finance/statements/{$doc->id}?".http_build_query(array_combine(['from', 'to'], array_pad(explode('..', $sig->scope, 2), 2, ''))) : null,
             'payslip' => $user->hasPermission('payroll.view') ? '/hr/payroll/'.$doc->run?->month() : null,
             'vendor_payment' => $all ? "/finance/vendors/{$doc->vendor_id}" : null,
             'advance', 'salary_advance' => $all || (int) $doc->user_id === $user->id ? "/finance/advances/{$doc->id}" : null,

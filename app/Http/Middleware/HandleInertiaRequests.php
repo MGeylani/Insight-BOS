@@ -44,6 +44,8 @@ class HandleInertiaRequests extends Middleware
                 'link' => fn () => $request->session()->get('link'),
             ],
             'advance_requests' => fn () => $user && \App\Services\Hr\AdvanceRequests::enabled(),
+            // «التحقق من وثيقة» in the menu: finance management always; everyone once public verification is on.
+            'can_verify' => fn () => $user && \App\Services\Signatures\DocumentSigner::canVerify($user),
             'notifications_unread' => fn () => $user ? $user->unreadNotifications()->count() : 0,
             'chat_unread' => fn () => $user ? Chat::unreadTotal($user) : 0,
             'announcements_unread' => fn () => $user ? Announcements::unreadCount($user) : 0,

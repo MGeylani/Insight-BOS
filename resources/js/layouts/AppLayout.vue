@@ -45,7 +45,7 @@ const permitted = (i) => !i.perm || (Array.isArray(i.perm) ? i.perm.some(can) : 
 const allowed = (i) => {
     if (user.value?.is_portal) return Boolean(i.portal);
     if (user.value?.is_guest) return Boolean(i.guest);
-    return !i.portal && permitted(i) && !(i.unless && can(i.unless)) && !(i.staff && user.value?.is_contractor);
+    return !i.portal && permitted(i) && !(i.unless && can(i.unless)) && !(i.staff && user.value?.is_contractor) && !(i.flag && !page.props[i.flag]);
 };
 const sections = computed(() =>
     navigation

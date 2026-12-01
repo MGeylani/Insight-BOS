@@ -3,16 +3,15 @@
 namespace App\Services\Signatures;
 
 use App\Models\Advance;
-use App\Models\Client;
 use App\Models\DocumentSignature;
 use App\Models\Employee;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\PayrollLine;
 use App\Models\Reimbursement;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\VendorPayment;
-use App\Services\Finance\Receivables;
 use App\Services\Hr\PayslipPdf;
 use App\Services\Sales\QuotePdf;
 use Illuminate\Database\Eloquent\Model;
@@ -20,18 +19,21 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Digital signatures of financial documents. Every PDF of an issued invoice, a receipt or refund voucher, a client
- * statement, a payslip or a payout voucher (vendor payment, advance, reimbursement) is signed when it is rendered:
+ * Digital signatures of financial documents. Every PDF of an issued invoice, a receipt or refund voucher, a payslip
+ * or a payout voucher (vendor payment, advance, reimbursement) is signed when it is rendered:
  *
  *  - the payload = what the paper shows that matters (number, date, party, amount, lines), canonical JSON;
  *  - digest = SHA-256 of the payload; hmac = HMAC-SHA256 over the code, the document and the digest with a key
  *    derived from APP_KEY (key_id tells which key, so a rotated APP_KEY reads «signed with an older key», not «forged»);
  *  - the same content printed again reuses its signature (same code); changed content gets a new version.
  *
- * The paper carries the code, a QR code to /verify/{code} and the fingerprint. Verification needs a login and is
- * scoped to the people concerned (canView): finance for its documents, a client's portal accounts for that client's
- * invoices, receipts and statements, a contractor for the vouchers paid to their vendor, an employee for their own
- * petty cash and reimbursements. Payslips are verified by those who hand salaries over only (payroll.pay).
+ * Two modes (Setting signatures.public_verify, «الإعدادات ← بيانات الشركة ← التوقيع الرقمي»):
+ *  - internal (default, until the company's legal set-up and launch): the paper carries «وثيقة موقّعة رقمياً من …»
+ *    and the code only; verification is for the system admin and whoever holds finance.verify (payslips also need
+ *    payroll.pay), from «التحقق من وثيقة» by typing the code;
+ *  - public: the paper also carries a QR code to /verify/{code}, the fingerprint and how to verify, and the people a
+ *    document concerns may verify it too (a client's portal accounts, the contractor of a vendor, the employee of
+ *    their petty cash and reimbursements). Verification always needs a login.
  */
 class DocumentSigner
 {
@@ -44,7 +46,6 @@ class DocumentSigner
         'invoice' => 'فاتورة',
         'receipt' => 'سند قبض',
         'refund' => 'سند ردّ مبلغ',
-        'statement' => 'كشف حساب',
         'payslip' => 'قسيمة راتب',
         'vendor_payment' => 'سند صرف لمورد',
         'advance' => 'سند صرف عهدة',
@@ -57,7 +58,6 @@ class DocumentSigner
         'invoice' => Invoice::class,
         'receipt' => Payment::class,
         'refund' => Payment::class,
-        'statement' => Client::class,
         'payslip' => PayrollLine::class,
         'vendor_payment' => VendorPayment::class,
         'advance' => Advance::class,
@@ -73,7 +73,6 @@ class DocumentSigner
         return match (true) {
             $doc instanceof Invoice => 'invoice',
             $doc instanceof Payment => $doc->isReceipt() ? 'receipt' : 'refund',
-            $doc instanceof Client => 'statement',
             $doc instanceof PayrollLine => 'payslip',
             $doc instanceof VendorPayment => 'vendor_payment',
             $doc instanceof Advance => $doc->kind === 'salary_advance' ? 'salary_advance' : 'advance',
@@ -82,16 +81,12 @@ class DocumentSigner
         };
     }
 
-    /**
-     * Sign what is about to be printed. Returns the signature this exact content already has, or a new version.
-     *
-     * @param  array{from?: string, to?: string}  $ctx  statements: the period
-     */
-    public static function sign(Model $doc, array $ctx = [], ?User $by = null): DocumentSignature
+    /** Sign what is about to be printed. Returns the signature this exact content already has, or a new version. */
+    public static function sign(Model $doc, ?User $by = null): DocumentSignature
     {
         $kind = self::kindOf($doc);
-        $scope = self::scope($kind, $ctx);
-        $payload = self::payload($kind, $doc, $ctx);
+        $scope = ''; // kept for a document printed per period; none is signed that way today
+        $payload = self::payload($kind, $doc);
         $digest = self::digest($payload);
         $type = $doc->getMorphClass();
         $by ??= auth()->user();
@@ -124,23 +119,6 @@ class DocumentSigner
 
             return $sig;
         });
-    }
-
-    /** @param array{from?: string, to?: string} $ctx */
-    private static function scope(string $kind, array $ctx): string
-    {
-        return $kind === 'statement' ? ($ctx['from'] ?? '').'..'.($ctx['to'] ?? '') : '';
-    }
-
-    /** @return array{from?: string, to?: string} */
-    private static function ctxOf(DocumentSignature $sig): array
-    {
-        if ($sig->kind !== 'statement') {
-            return [];
-        }
-        [$from, $to] = array_pad(explode('..', $sig->scope, 2), 2, '');
-
-        return ['from' => $from, 'to' => $to];
     }
 
     private static function newCode(): string
@@ -226,10 +204,9 @@ class DocumentSigner
     /**
      * The printed facts that matter. fields = [label, value] rows shown on the verification page.
      *
-     * @param  array{from?: string, to?: string}  $ctx
      * @return array{title: string, number: ?string, date: ?string, party: array{type: string, id: int, name: string}|null, amount: string, currency: string, fields: list<array{0: string, 1: string}>}
      */
-    public static function payload(string $kind, Model $doc, array $ctx = []): array
+    public static function payload(string $kind, Model $doc): array
     {
         $m = self::money(...);
 
@@ -260,19 +237,6 @@ class DocumentSigner
                         $doc->account ? ['الحساب', (string) $doc->account->name] : null,
                         $doc->reference ? ['المرجع', (string) $doc->reference] : null,
                     ]));
-
-            case 'statement':
-                /** @var Client $doc */
-                $s = Receivables::statement($doc, (string) ($ctx['from'] ?? ''), (string) ($ctx['to'] ?? ''));
-
-                return self::shape('كشف حساب', null, (string) ($ctx['to'] ?? ''), ['client', $doc->id, $doc->name],
-                    $m($s['closing']), 'USD', [
-                        ['الفترة', ($ctx['from'] ?? '').' — '.($ctx['to'] ?? '')],
-                        ['الرصيد الافتتاحي', $m($s['opening']).' USD'],
-                        ['مدين (فواتير ومردودات)', $m($s['debit']).' USD'],
-                        ['دائن (مقبوضات)', $m($s['credit']).' USD'],
-                        ['عدد الحركات', (string) count($s['rows'])],
-                    ]);
 
             case 'payslip':
                 /** @var PayrollLine $doc */
@@ -362,6 +326,18 @@ class DocumentSigner
         return $q->find($sig->signable_id);
     }
 
+    /** Are the QR code and verification by the people concerned switched on? (Off until the system is launched.) */
+    public static function publicVerification(): bool
+    {
+        return (bool) Setting::get('signatures.public_verify', false);
+    }
+
+    /** May this person open «التحقق من وثيقة» at all? */
+    public static function canVerify(User $user): bool
+    {
+        return $user->is_super_admin || $user->hasPermission('finance.verify') || self::publicVerification();
+    }
+
     /**
      * May this person see the signature's details? Unknown codes and other people's documents get the same answer
      * on the page («not found»), so a code reveals nothing to someone it does not concern.
@@ -371,11 +347,18 @@ class DocumentSigner
         if ($user->is_super_admin) {
             return true;
         }
+        // Finance management: every document; payslips only with payroll access too.
+        if ($user->hasPermission('finance.verify') && ($sig->kind !== 'payslip' || $user->hasPermission('payroll.pay'))) {
+            return true;
+        }
+        if (! self::publicVerification()) {
+            return false;
+        }
+
         $doc = self::document($sig);
         $financeAll = $user->permissionScope('finance.view') === 'all';
-
         if ($user->isPortal()) {
-            return in_array($sig->kind, ['invoice', 'receipt', 'refund', 'statement'], true)
+            return in_array($sig->kind, ['invoice', 'receipt', 'refund'], true)
                 && $sig->party_type === 'client' && (int) $sig->party_id === (int) $user->client_id;
         }
         if ($user->is_guest) {
@@ -384,7 +367,8 @@ class DocumentSigner
 
         return match ($sig->kind) {
             'invoice', 'receipt', 'refund' => $doc && method_exists($doc, 'isVisibleTo') ? $doc->isVisibleTo($user, 'finance.view') : $financeAll,
-            'statement', 'vendor_payment', 'salary_advance' => $financeAll || ($sig->kind === 'vendor_payment' && self::isVendorsContractor($user, (int) $sig->party_id)),
+            'vendor_payment' => $financeAll || self::isVendorsContractor($user, (int) $sig->party_id),
+            'salary_advance' => $financeAll,
             'advance', 'reimbursement' => $financeAll || ($sig->party_type === 'user' && (int) $sig->party_id === $user->id),
             'payslip' => $user->hasPermission('payroll.pay'),
             default => false,
@@ -415,7 +399,7 @@ class DocumentSigner
         if ($authentic && ! $oldKey) {
             $authentic = hash_equals(self::digest($sig->payload ?? []), (string) $sig->digest);
         }
-        $live = $doc ? rescue(fn () => self::payload($sig->kind, $doc, self::ctxOf($sig)), null, false) : null;
+        $live = $doc ? rescue(fn () => self::payload($sig->kind, $doc), null, false) : null;
         $newer = DocumentSignature::where('signable_type', $sig->signable_type)->where('signable_id', $sig->signable_id)
             ->where('kind', $sig->kind)->where('scope', $sig->scope)->where('version', '>', $sig->version)
             ->orderByDesc('version')->first(['id', 'version', 'signed_at']);
@@ -492,19 +476,30 @@ class DocumentSigner
         return "\u{202A}".$s."\u{202C}";
     }
 
-    /** The block printed at the end of the document: QR code, how to verify, the code and the fingerprint. */
+    /**
+     * The block printed at the end of the document. Internal mode: one line, «وثيقة موقّعة رقمياً من …» and the code.
+     * Public mode: the QR code, how to verify, the code and the fingerprint.
+     */
     public static function seal(DocumentSignature $sig): string
     {
         $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $company = $e(QuotePdf::company()['name']);
+        $code = '<b style="color:#0082F6">'.$e(self::ltr($sig->formattedCode())).'</b>';
+        $version = $sig->version > 1 ? ' &nbsp;·&nbsp; النسخة '.$sig->version : '';
+
+        if (! self::publicVerification()) {
+            return '<div style="margin-top:16pt;padding:6pt 10pt;border-top:0.8pt solid #cbd5e1;font-size:9pt;color:#475569;page-break-inside:avoid">'
+                .'<b style="color:#00027C">وثيقة موقّعة رقمياً من '.$company.'</b> &nbsp;·&nbsp; رمز التحقق: '.$code.$version.'</div>';
+        }
+
         $host = preg_replace('#^https?://#', '', rtrim((string) config('app.url'), '/'));
 
         return '<table width="100%" style="margin-top:16pt;border:0.8pt solid #cbd5e1;border-collapse:separate;border-radius:6pt;page-break-inside:avoid"><tr>'
             .'<td width="24%" style="padding:6pt;text-align:center;vertical-align:middle"><barcode code="'.$e($sig->url()).'" type="QR" size="0.75" error="M" disableborder="1" /></td>'
             .'<td style="padding:6pt 4pt;vertical-align:middle;font-size:8.5pt;color:#475569;line-height:1.6">'
-            .'<div style="font-size:10pt;font-weight:bold;color:#00027C">وثيقة موقّعة رقمياً من '.$e(QuotePdf::company()['name']).'</div>'
+            .'<div style="font-size:10pt;font-weight:bold;color:#00027C">وثيقة موقّعة رقمياً من '.$company.'</div>'
             .'<div>للتحقق من صحتها امسح الرمز، أو افتح '.$e(self::ltr($host.'/verify')).' وأدخل رمز التحقق بعد تسجيل الدخول.</div>'
-            .'<div>رمز التحقق: <b style="color:#0082F6">'.$e(self::ltr($sig->formattedCode())).'</b>'
-            .' &nbsp;·&nbsp; البصمة: '.$e(self::ltr($sig->fingerprint())).($sig->version > 1 ? ' &nbsp;·&nbsp; النسخة '.$sig->version : '').'</div>'
+            .'<div>رمز التحقق: '.$code.' &nbsp;·&nbsp; البصمة: '.$e(self::ltr($sig->fingerprint())).$version.'</div>'
             .'</td></tr></table>';
     }
 }

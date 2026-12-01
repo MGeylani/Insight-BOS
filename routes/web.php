@@ -757,6 +757,7 @@ Route::middleware('auth')->group(function () {
             Route::put('contract-defaults', [CompanyController::class, 'updateContracts'])->name('contract-defaults.update');
             Route::put('invoice-defaults', [CompanyController::class, 'updateInvoices'])->name('invoice-defaults.update');
             Route::put('portal', [CompanyController::class, 'updatePortal'])->name('portal.update');
+            Route::put('signatures', [CompanyController::class, 'updateSignatures'])->name('signatures.update');
             Route::get('service-categories', [ServiceCategoryController::class, 'index'])->name('service-categories');
             Route::post('service-categories', [ServiceCategoryController::class, 'store'])->name('service-categories.store');
             Route::put('service-categories/{serviceCategory}', [ServiceCategoryController::class, 'update'])->name('service-categories.update');

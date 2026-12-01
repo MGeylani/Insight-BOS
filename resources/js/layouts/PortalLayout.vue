@@ -17,7 +17,7 @@ const items = computed(() => [
     ...(props.nav?.finance ? [{ key: 'invoices', label: 'الفواتير والحساب', href: '/portal/invoices', icon: ReceiptText }] : []),
     { key: 'requests', label: 'طلب جديد', href: '/portal/requests', icon: MessageSquarePlus },
     { key: 'files', label: 'الملفات', href: '/portal/files', icon: FolderOpen },
-    ...(props.nav?.finance ? [{ key: 'verify', label: 'التحقق من وثيقة', href: '/verify', icon: ShieldCheck }] : []),
+    ...(props.nav?.finance && page.props.can_verify ? [{ key: 'verify', label: 'التحقق من وثيقة', href: '/verify', icon: ShieldCheck }] : []),
 ]);
 
 const toast = ref(null);

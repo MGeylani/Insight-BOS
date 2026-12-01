@@ -28,7 +28,7 @@ const money = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 
 
 <template>
     <component :is="portal ? PortalLayout : AppLayout" title="التحقق من وثيقة" v-bind="portal ? { client: portal.client, nav: portal.nav, section: 'verify' } : {}">
-        <PageHeader title="التحقق من وثيقة" subtitle="الفواتير والسندات وكشوف الحساب والقسائم الصادرة من Insight BOS تحمل رمز تحقق ورمز QR. امسح الرمز أو أدخله هنا." />
+        <PageHeader title="التحقق من وثيقة" subtitle="الفواتير والسندات والقسائم الصادرة من Insight BOS تحمل «وثيقة موقّعة رقمياً» ورمز تحقق. أدخل الرمز المطبوع عليها لترى بياناتها كما صدرت." />
 
         <form class="card mb-6 flex flex-wrap items-end gap-3 p-5" @submit.prevent="submit">
             <label class="min-w-64 flex-1">

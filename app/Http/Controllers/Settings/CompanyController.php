@@ -9,6 +9,7 @@ use App\Services\Finance\Invoices;
 use App\Services\Portal\Deliverables;
 use App\Services\Sales\Contracts;
 use App\Services\Sales\Quotes;
+use App\Services\Signatures\DocumentSigner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -40,6 +41,7 @@ class CompanyController extends Controller
                 'auto_deliver' => (bool) Deliverables::setting('auto_deliver'),
                 'link_days' => (int) Deliverables::setting('link_days'),
             ],
+            'signatures' => ['public_verify' => DocumentSigner::publicVerification()],
         ]);
     }
 
@@ -107,6 +109,16 @@ class CompanyController extends Controller
         ActivityLogger::log('settings.portal', null, 'تعديل إعدادات بوابة العميل');
 
         return back()->with('success', 'تم حفظ إعدادات بوابة العميل.');
+    }
+
+    /** Digital signatures: the QR code and verification by the people concerned (off until the system is launched). */
+    public function updateSignatures(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['public_verify' => ['required', 'boolean']]);
+        Setting::put('signatures.public_verify', (bool) $data['public_verify']);
+        ActivityLogger::log('settings.signatures', null, $data['public_verify'] ? 'تفعيل التحقق العام من الوثائق (رمز QR)' : 'إيقاف التحقق العام من الوثائق (رمز QR)');
+
+        return back()->with('success', 'تم حفظ إعداد التوقيع الرقمي.');
     }
 
     /** Default terms text for new contracts, one per contract type. */
