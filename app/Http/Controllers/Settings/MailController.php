@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Models\Client;
 use App\Models\OutboxMail;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Mail\MailSettings;
+use App\Services\Mail\NotificationPrefs;
 use App\Services\Mail\Outbox;
+use App\Services\Reports\WeeklyReport;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -28,8 +32,12 @@ class MailController extends Controller
                 'invoice_days' => array_values((array) config('notify.client_reminders.invoice_days')),
             ],
             'automation' => MailSettings::automation(),
-            'groups' => \App\Services\Mail\NotificationPrefs::groups(),
-            'optedOut' => \App\Models\Client::where('mail_opt_out', true)->orderBy('name')->get(['id', 'name', 'mail_opt_out_at', 'mail_opt_out_source'])
+            'weekly' => WeeklyReport::settings() + ['default_names' => User::where('is_super_admin', true)->where('is_active', true)->orderBy('name')->pluck('name')],
+            // Staff who may receive the weekly report (it shows each one only the reports they may open).
+            'staff' => User::where('is_active', true)->where('is_guest', false)->orderBy('name')->get(['id', 'name', 'email', 'is_super_admin'])
+                ->filter(fn ($u) => $u->hasPermission('reports.view'))->map(fn ($u) => $u->only('id', 'name'))->values(),
+            'groups' => NotificationPrefs::groups(),
+            'optedOut' => Client::where('mail_opt_out', true)->orderBy('name')->get(['id', 'name', 'mail_opt_out_at', 'mail_opt_out_source'])
                 ->map(fn ($c) => [...$c->only('id', 'name', 'mail_opt_out_source'), 'at' => $c->mail_opt_out_at?->toIso8601String()]),
             'env' => ['mailer' => config('mail.default'), 'live' => MailSettings::live()],
             'outbox' => ['pending' => OutboxMail::where('status', 'pending')->count(), 'failed' => OutboxMail::where('status', 'failed')->count()],
@@ -86,9 +94,16 @@ class MailController extends Controller
             'digest' => ['required', 'string', $aud],
             'deliverables' => ['required', 'boolean'],
             'invoices' => ['required', 'boolean'],
+            'monthly_report' => ['boolean'],
+            'weekly_enabled' => ['boolean'],
+            'weekly_recipients' => ['array'],
+            'weekly_recipients.*' => ['integer'],
         ]);
         MailSettings::saveAutomation($data);
-        Setting::put('mail.client_reminders', ['deliverables' => $request->boolean('deliverables'), 'invoices' => $request->boolean('invoices')]);
+        Setting::put('mail.client_reminders', ['deliverables' => $request->boolean('deliverables'), 'invoices' => $request->boolean('invoices'), 'monthly_report' => $request->boolean('monthly_report')]);
+        if ($request->has('weekly_enabled')) {
+            WeeklyReport::save(['enabled' => $request->boolean('weekly_enabled'), 'recipients' => $data['weekly_recipients'] ?? []]);
+        }
         ActivityLogger::log('settings.mail_automation', null, 'تعديل الرسائل التلقائية', $data);
 
         return back()->with('success', 'حُفظت إعدادات الرسائل التلقائية.');

@@ -7,7 +7,9 @@ use App\Models\Opportunity;
 use App\Services\ActivityLogger;
 use App\Services\Crm\DuplicateFinder;
 use App\Services\Finance\InvoiceLists;
+use App\Services\Mail\ClientMail;
 use App\Services\Portal\PortalAccounts;
+use App\Services\Reports\ClientMonthlyReport;
 use App\Services\Storage\Attachments;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,6 +53,19 @@ class ClientController extends CrmController
     }
 
     /** Client 360°: profile, contacts, opportunities, activity history and lead origin. */
+    /** The client's monthly report as the client gets it (PDF), for any finished month. */
+    public function monthlyReport(Request $request, Client $client, string $month): \Illuminate\Http\Response
+    {
+        $this->authorizeRecord($client, 'crm.view');
+        abort_unless(ClientMonthlyReport::validMonth($month), 404);
+        $name = ClientMonthlyReport::filename($client, $month);
+
+        return response(ClientMonthlyReport::pdf($client, $month), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "inline; filename=\"monthly-{$client->id}-{$month}.pdf\"; filename*=UTF-8''".rawurlencode($name),
+        ]);
+    }
+
     public function show(Request $request, Client $client): Response
     {
         $this->authorizeRecord($client, 'crm.view');
@@ -94,6 +109,7 @@ class ClientController extends CrmController
             'projectStatuses' => config('projects.statuses'),
             'files' => Attachments::payload($client, $request->user()),
             'portalUsers' => PortalAccounts::forClient($client),
+            'monthlyReports' => ClientMonthlyReport::months($client),
             'stats' => [
                 'won_total' => round($won->sum(fn ($o) => $o->amountInBase() ?? 0), 2),
                 'won_count' => $won->count(),
@@ -166,7 +182,7 @@ class ClientController extends CrmController
     {
         $this->authorizeRecord($client, 'crm.edit');
         $data = $request->validate(['opt_out' => ['required', 'boolean']]);
-        \App\Services\Mail\ClientMail::optOut($client, (bool) $data['opt_out'], 'team', $request->user());
+        ClientMail::optOut($client, (bool) $data['opt_out'], 'team', $request->user());
 
         return back()->with('success', $data['opt_out'] ? 'أُوقف البريد التلقائي لهذا العميل.' : 'أُعيد البريد التلقائي لهذا العميل.');
     }

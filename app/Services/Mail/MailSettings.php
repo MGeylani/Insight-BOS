@@ -150,7 +150,7 @@ class MailSettings
         return $user->is_super_admin || Employee::managedUserIds($user)->isNotEmpty();
     }
 
-    /** Client reminder switches. @return array{deliverables: bool, invoices: bool} */
+    /** Client reminder switches. @return array{deliverables: bool, invoices: bool, monthly_report: bool} */
     public static function clientReminders(): array
     {
         $s = (array) Setting::get('mail.client_reminders', []);
@@ -158,6 +158,7 @@ class MailSettings
         return [
             'deliverables' => (bool) ($s['deliverables'] ?? config('notify.client_reminders.deliverables')),
             'invoices' => (bool) ($s['invoices'] ?? config('notify.client_reminders.invoices')),
+            'monthly_report' => (bool) ($s['monthly_report'] ?? config('notify.client_reminders.monthly_report')),
         ];
     }
 }
