@@ -18,6 +18,7 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
   1. `fix-attachment-types` ← نوع الملف يقرؤه الخادم، وما يُفتح داخل الصفحة قائمة محددة ✅ **تنتظر الدمج.** لا جداول جديدة؛ بعد الدمج `config:cache` و`route:cache`.
   2. `fix-backup-archive` ← النسخة الاحتياطية مشفّرة دائماً، بقاعدة البيانات فقط، في مجلد مستقل، وتنزيلها لمدير النظام ✅ **تنتظر الدمج.** لا جداول جديدة. **قبل الدمج أو معه:** `BACKUP_PASSWORD` في `.env` موقع الاختبار (بدونها يتوقف النسخ الليلي ويظهر ذلك في «حالة النظام»)، ثم `config:cache` و`route:cache`.
   3. `fix-user-admin-limits` ← حدود إدارة المستخدمين: لا أحد يدير حساباً يحمل أكثر منه، ولا يمنح ما لا يحمله، ولا يعدّل صلاحياته ✅ **تنتظر الدمج.** لا جداول جديدة؛ بعد الدمج `config:cache` و`route:cache`.
+  4. `fix-composer-lock` ← `composer.lock` متتبَّع، والبناء بـ `composer install` و`npm ci` فقط، وworkflow يدوي لتحديث المكتبات ✅ **تنتظر الدمج.** لا شيء على الخادم بعد الدمج (النسخة المبنية هي نفسها).
 - **المرحلة 1 منتهية ومنشورة** على https://test.insightpromedia.com (Plesk، PHP 8.3، Laravel Toolkit يسحب فرع `deploy`).
 - **المرحلة 2 منتهية ومدموجة في `main`** (CRM، عروض الأسعار، العقود، المشاريع، التخزين).
 - **المرحلة 3أ (المهام) منتهية ومدموجة في `main`** وجرّبها المستخدم يدوياً.
@@ -82,7 +83,7 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
   4. `phase-11-e2e` ← اختبار الدورة الكاملة من المحتمل حتى الدفعة، سكربت k6 وأمر حسابات اختبار الحمل، وتحديث الوثائق ✅ مدموجة. لا جداول جديدة؛ بعد الدمج `config:cache` و`route:cache`. انظر «ما بُني في التثبيت: الدورة الكاملة واختبار الحمل».
   **المرحلة 11 مبنية ومدموجة** (#63–#66، 2026-12-01). على موقع الاختبار: `migrate --force` ثم `config:cache` و`route:cache` إن لم تُشغَّل بعد.
   **ما بقي يدوياً قبل الإطلاق** (`docs/DEPLOY.md` ← «قائمة الإطلاق»): تفعيل التحقق بخطوتين لمدير النظام والمدراء؛ اختبار الحمل على موقع الاختبار وتسجيل نتيجته؛ تجربة قبول (الدورة كاملة يدوياً بحسابات الأدوار)؛ تجربة استرجاع موثّقة؛ تجهيز `bos.insightpromedia.com` على فرع `release` بـ `QUEUE_CONNECTION=database`؛ مراقبة خارجية على `/up`. قرارات المرحلة 11 اعتُمدت ونُقلت إلى `docs/DECISIONS.md`.
-- **اختبارات محلية:** Packagist محجوب في الجلسة، لكن `vendor` موجود في فرع `deploy`. انسخه (`git clone --depth 1 -b deploy …`) مع `composer.lock` ثم `composer install --prefer-source` لتثبيت حزم التطوير من GitHub، و`bash scripts/restore-skeleton.sh`، ثم `DB_CONNECTION=sqlite DB_DATABASE=':memory:' php artisan test`. لا تضف `composer.lock` إلى المستودع.
+- **اختبارات محلية:** Packagist محجوب في الجلسة، لكن `vendor` موجود في فرع `deploy`. انسخه (`git clone --depth 1 -b deploy …`) ثم `composer install` (يثبّت حزم التطوير من `composer.lock` المتتبَّع، من GitHub مباشرة)، و`bash scripts/restore-skeleton.sh`، ثم `DB_CONNECTION=sqlite DB_DATABASE=':memory:' php artisan test`. **`composer.lock` متتبَّع منذ `fix-composer-lock`:** لا يُعدَّل يدوياً ولا بـ `composer update` في الجلسة (Packagist محجوب)؛ تحديثه من workflow «Update dependencies» فقط. إضافة حزمة جديدة إلى `composer.json` تحتاج تشغيل ذلك الـ workflow على فرعها.
 
 ## ما بُني في تعديلات ما قبل الإطلاق (`fix-*`، 2026-12-17)
 
@@ -110,6 +111,11 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
   - `User::permissionMap()` يقرأ من العلاقة `grants` إن كانت محمّلة (القائمة تحمّلها مرة واحدة)، و`syncPermissions` يفرّغها.
   - جُرّبت الصفحات في المتصفح بحساب مدير وحساب مدير نظام (القائمة، النموذج، الحساب نفسه).
   - الاختبارات: `tests/Feature/UserAdminLimitsTest.php` (جديد)، وتعديل `UserManagementTest`.
+
+- **`fix-composer-lock` — تثبيت إصدارات المكتبات:**
+  - `composer.lock` صار في المستودع (هو نفسه ملف بناء `deploy` الحالي `c65c600`، فلا يتغير إصدار أي مكتبة بهذا الدمج).
+  - `.github/workflows/ci.yml`: `composer install` بلا رجوع إلى `composer update`، و`npm ci` بلا رجوع إلى `npm install`، في الاختبار وفي بناء `deploy`. أُزيل نقل `composer.lock` بين الوظيفتين كـ artifact (صار من المستودع).
+  - `.github/workflows/deps.yml` «Update dependencies» (يدوي): `composer update` ثم `composer audit` للاطلاع ثم دفع `composer.lock` الجديد إلى الفرع `deps-update`، ومنه PR يختبره CI. الشرح في `docs/DEPLOY.md` ← «كيف يعمل النشر». **لم يُشغَّل بعد** (يظهر في Actions بعد الدمج في `main`).
 
 ## ما بُني في التثبيت: الدورة الكاملة واختبار الحمل (المرحلة 11، الخطوة 4: `phase-11-e2e`)
 
@@ -900,3 +906,8 @@ https://claude.ai/artifact/2VxciFCPhhQuCPQFdS8hZT
 3. النطاق يدخل في المقارنة: حامل «المُسند إليه» لا يمنح «الكل».
 4. بريد الدخول في ملف الموظف يتبع القاعدة نفسها: موظف الموارد البشرية يصحّح بريد من لا يحمل أكثر منه (الموظف الجديد مثلاً)، وما عداه لمدير النظام.
 5. قوالب الصلاحيات بقيت كما هي (قد يحرّر حامل `users.manage` قالباً فيه ما لا يحمله): القالب لا يمنح شيئاً بنفسه، وتطبيقه يمر بالقاعدة.
+
+**تعديلات ما قبل الإطلاق، `fix-composer-lock`:**
+1. تحديث المكتبات يدوي من workflow «Update dependencies» ثم PR، لا تلقائي ولا مجدول.
+2. `composer audit` في ذلك الـ workflow للاطلاع فقط ولا يوقفه؛ ولم يُضف إلى CI (كي لا يتعطل الدمج عند إعلان ثغرة في مكتبة).
+3. لم يُعدَّل باقي ما يخص سير البناء (تثبيت إصدارات Actions، وحصر صلاحية الكتابة بوظيفة النشر): مؤجل مع بقية الملاحظات المتوسطة.

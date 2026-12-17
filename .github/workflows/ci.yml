@@ -27,9 +27,10 @@ jobs:
         with:
           node-version: '22'
 
+      # Exactly the versions in composer.lock (tracked): what is tested here is what the deploy build ships.
+      # New versions come in only through the «Update dependencies» workflow and its pull request.
       - name: Install PHP dependencies
-        run: |
-          if [ -f composer.lock ]; then composer install --no-interaction --prefer-dist; else composer update --no-interaction --prefer-dist; fi
+        run: composer install --no-interaction --prefer-dist
 
       - name: Prepare environment
         run: |
@@ -38,7 +39,7 @@ jobs:
 
       - name: Install & build frontend
         run: |
-          npm ci || npm install
+          npm ci
           npm run build
 
       - name: Run tests
@@ -46,12 +47,6 @@ jobs:
           DB_CONNECTION: sqlite
           DB_DATABASE: ':memory:'
         run: php artisan test
-
-      - name: Upload composer.lock
-        uses: actions/upload-artifact@v4
-        with:
-          name: composer-lock
-          path: composer.lock
 
   # Builds a ready-to-run copy (vendor + compiled assets) on the `deploy` branch.
   # Plesk pulls this branch, so the server needs neither Composer nor Node.
@@ -75,14 +70,10 @@ jobs:
         with:
           node-version: '22'
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: composer-lock
-
       - name: Production dependencies & assets
         run: |
           composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
-          npm ci || npm install
+          npm ci
           npm run build
           rm -rf node_modules
 

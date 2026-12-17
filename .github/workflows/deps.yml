@@ -1,0 +1,44 @@
+name: Update dependencies
+
+# composer.lock is tracked, so the versions of the PHP libraries only change when someone runs this workflow
+# by hand. It refreshes the lock within the limits of composer.json and pushes it to the `deps-update` branch.
+# Open a pull request from that branch: CI tests the new versions, and merging it ships them.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore Laravel skeleton files
+        run: bash scripts/restore-skeleton.sh
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, pdo_sqlite, pdo_mysql, zip, gd
+          coverage: none
+
+      - name: Refresh composer.lock
+        run: composer update --no-interaction --prefer-dist
+
+      - name: Known security advisories in the new set
+        run: composer audit || true
+
+      - name: Push the new lock to deps-update
+        run: |
+          if git diff --quiet -- composer.lock; then
+            echo "composer.lock is already up to date."
+            exit 0
+          fi
+          git config user.name "bos-ci"
+          git config user.email "ci@insightpromedia.com"
+          git checkout -B deps-update
+          git add composer.lock
+          git commit -m "Update PHP dependencies (composer.lock)" --quiet
+          git push -f origin deps-update

@@ -5,6 +5,8 @@
 1. كل دفعة إلى فرع `main` تشغّل GitHub Actions: تثبيت الحزم، بناء الواجهة، تشغيل الاختبارات.
 2. إذا نجحت الاختبارات، يُنشأ فرع `deploy` فيه نسخة جاهزة للتشغيل (مع `vendor` والواجهة المبنية).
 3. Plesk يسحب فرع `deploy` فقط، فلا يحتاج الخادم إلى Composer أو Node.
+   - **إصدارات المكتبات مثبّتة:** `composer.lock` و`package-lock.json` في المستودع، والبناء يثبّت ما فيهما بالضبط (`composer install` و`npm ci`). ما جُرّب على موقع الاختبار هو ما يُبنى للإنتاج.
+   - **تحديث مكتبات PHP** (مرة كل شهر أو شهرين، أو عند إعلان ثغرة في Laravel): GitHub ← Actions ← **Update dependencies** ← Run workflow. يكتب `composer.lock` جديداً في الفرع `deps-update`؛ افتح منه Pull Request إلى `main`، وإن نجحت الاختبارات ادمجه وجرّب على موقع الاختبار قبل ترقيته إلى الإنتاج.
 4. **بيئتان:** موقع الاختبار `test.insightpromedia.com` يسحب `deploy` (يتحدّث مع كل دمج في `main`). موقع الإنتاج `bos.insightpromedia.com` يسحب فرع `release`، وهذا لا يتحرك إلا يدوياً بعد تجربة النسخة على موقع الاختبار (انظر «بيئة الإنتاج» أدناه).
 
 > قبل أول تشغيل: في GitHub افتح Settings ← Actions ← General ← Workflow permissions، واختر **Read and write permissions**.
