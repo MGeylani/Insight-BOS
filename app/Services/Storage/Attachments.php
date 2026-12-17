@@ -29,6 +29,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\Mime\MimeTypes;
 
 /**
  * The only place that uploads, retries and deletes attachments.
@@ -63,6 +64,24 @@ class Attachments
     public const CLIENT_SHAREABLE = ['client', 'project'];
 
     private const TEMP_DIR = 'attachment-uploads';
+
+    /**
+     * The only types BOS shows in the browser from its own address: pictures, video, audio and PDF. Every other
+     * file is handed over as a download (see headers()). Exact names on purpose: no prefixes, no "+xml" types.
+     */
+    public const INLINE_TYPES = [
+        'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/bmp', 'image/x-ms-bmp',
+        'image/vnd.microsoft.icon', 'image/x-icon',
+        'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-m4v', 'video/3gpp',
+        'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/webm',
+        'application/pdf',
+    ];
+
+    /** What the content check answers when it cannot tell: the file extension is asked next (detectType()). */
+    private const VAGUE_TYPES = [
+        'application/octet-stream', 'application/zip', 'text/plain', 'application/x-empty', 'inode/x-empty',
+        'application/cdfv2', 'application/x-ole-storage',
+    ];
 
     public static function resolve(string $type, int $id): Model
     {
@@ -141,18 +160,59 @@ class Attachments
     }
 
     /**
+     * The file's type as the server reads it: from its content, and from its extension only when the content
+     * check is vague (an Office file reads as a zip). The type the browser sends with the upload is never used.
+     * A type BOS shows in the page (INLINE_TYPES, SVG) has to come from the content itself.
+     */
+    public static function detectType(UploadedFile $file): string
+    {
+        try {
+            $byContent = strtolower((string) $file->getMimeType());
+        } catch (\Throwable) {
+            $byContent = '';
+        }
+        if ($byContent !== '' && ! in_array($byContent, self::VAGUE_TYPES, true)) {
+            return $byContent;
+        }
+        $ext = strtolower($file->getClientOriginalExtension());
+        $byExt = $ext !== '' ? strtolower((string) (MimeTypes::getDefault()->getMimeTypes($ext)[0] ?? '')) : '';
+        if ($byExt !== '' && $byExt !== 'image/svg+xml' && ! in_array($byExt, self::INLINE_TYPES, true)) {
+            return $byExt;
+        }
+
+        return $byContent ?: 'application/octet-stream';
+    }
+
+    /**
+     * Headers for sending a stored file to a browser. INLINE_TYPES go out under their own type and open in the
+     * page; anything else is a plain download that the browser never reads as a page of this site. An SVG keeps
+     * its type so an <img> can draw it, but opened on its own it downloads too.
+     *
+     * @return array<string, string>
+     */
+    public static function headers(Attachment $a, bool $download = false, string $cache = 'private, max-age=3600'): array
+    {
+        $type = strtolower(trim(explode(';', (string) $a->mime)[0]));
+        $name = '; filename*=UTF-8\'\''.rawurlencode($a->name);
+        $headers = ['Cache-Control' => $cache, 'X-Content-Type-Options' => 'nosniff'];
+        if (in_array($type, self::INLINE_TYPES, true)) {
+            return $headers + ['Content-Type' => $type, 'Content-Disposition' => ($download ? 'attachment' : 'inline').$name];
+        }
+
+        return $headers + [
+            'Content-Type' => $type === 'image/svg+xml' ? $type : 'application/octet-stream',
+            'Content-Disposition' => 'attachment'.$name,
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        ];
+    }
+
+    /**
      * Send the file's bytes through BOS (the temporary copy while the upload is pending, else read from the
      * provider). Used where the reader has no access to the agency's storage account: the client portal.
      */
     public static function stream(Attachment $a, bool $download = false): Response
     {
-        $headers = [
-            'Content-Type' => $a->mime ?: 'application/octet-stream',
-            'Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename*=UTF-8\'\''.rawurlencode($a->name),
-            'Cache-Control' => 'private, max-age=3600',
-            'X-Content-Type-Options' => 'nosniff',
-            'Accept-Ranges' => 'bytes',
-        ];
+        $headers = self::headers($a, $download) + ['Accept-Ranges' => 'bytes'];
         if ($a->temp_path && Storage::disk('local')->exists($a->temp_path)) {
             // BinaryFileResponse answers Range requests itself.
             return response()->file(Storage::disk('local')->path($a->temp_path), $headers);
@@ -233,7 +293,7 @@ class Attachments
             'provider' => $c->provider,
             'name' => mb_substr($file->getClientOriginalName() ?: 'file', 0, 190),
             'size' => (int) $file->getSize(),
-            'mime' => $file->getClientMimeType() ?: 'application/octet-stream',
+            'mime' => self::detectType($file),
             'temp_path' => $temp,
             'uploaded_by' => $user->id,
         ]);

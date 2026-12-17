@@ -86,11 +86,7 @@ class AttachmentController extends Controller
                 echo $body->read(1024 * 256);
                 flush();
             }
-        }, 200, [
-            'Content-Type' => $attachment->mime ?: 'application/octet-stream',
-            'Content-Disposition' => ($request->boolean('download') ? 'attachment' : 'inline').'; filename*=UTF-8\'\''.rawurlencode($attachment->name),
-            'Cache-Control' => 'private, no-store',
-        ]);
+        }, 200, Attachments::headers($attachment, $request->boolean('download'), 'private, no-store'));
     }
 
     /**
@@ -101,12 +97,7 @@ class AttachmentController extends Controller
     {
         $owner = $attachment->attachable;
         abort_unless($owner && Attachments::can($request->user(), $owner, 'view'), 403);
-        $headers = [
-            'Content-Type' => $attachment->mime ?: 'application/octet-stream',
-            'Content-Disposition' => 'inline; filename*=UTF-8\'\''.rawurlencode($attachment->name),
-            'Cache-Control' => 'private, max-age=86400',
-            'X-Content-Type-Options' => 'nosniff',
-        ];
+        $headers = Attachments::headers($attachment, false, 'private, max-age=86400');
         if ($attachment->temp_path && Storage::disk('local')->exists($attachment->temp_path)) {
             return response()->file(Storage::disk('local')->path($attachment->temp_path), $headers);
         }
