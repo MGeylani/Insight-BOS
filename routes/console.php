@@ -144,7 +144,7 @@ Artisan::command('backup:run', function () {
     $this->{$b->status === 'failed' ? 'error' : 'info'}("Backup {$b->name}: {$b->status}".($b->error ? " ({$b->error})" : ''));
 
     return $b->status === 'failed' ? 1 : 0;
-})->purpose('Back up the database (and .env) to the connected storage provider');
+})->purpose('Back up the database, encrypted, to the connected storage provider');
 
 \Illuminate\Support\Facades\Schedule::command('backup:run')->dailyAt('02:30')->withoutOverlapping();
 

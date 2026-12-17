@@ -16,9 +16,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 /** System status for the admin (settings.manage): scheduler, backups, stuck files, recent errors. */
 class SystemController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        return Inertia::render('settings/System', ['status' => SystemStatus::report()]);
+        return Inertia::render('settings/System', ['status' => SystemStatus::report(), 'canDownloadBackups' => (bool) $request->user()->is_super_admin]);
     }
 
     public function backup(Request $request): RedirectResponse
@@ -32,9 +32,13 @@ class SystemController extends Controller
         });
     }
 
-    /** A backup kept on the server (no provider, or the upload failed) can be downloaded by hand. */
-    public function download(BackupRecord $backup): BinaryFileResponse
+    /**
+     * A backup kept on the server (no provider, or the upload failed) can be downloaded by hand: by the system
+     * admin only, since the archive is the whole database.
+     */
+    public function download(Request $request, BackupRecord $backup): BinaryFileResponse
     {
+        abort_unless($request->user()->is_super_admin, 403);
         abort_unless($backup->local_path && Storage::disk('local')->exists($backup->local_path), 404);
 
         return response()->download(Storage::disk('local')->path($backup->local_path), $backup->name);

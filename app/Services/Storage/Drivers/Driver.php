@@ -14,11 +14,19 @@ abstract class Driver implements StorageProvider
 {
     public const TIMEOUT = 60;
 
+    /** The id of the account's top folder, the one the BOS root is created in. */
+    protected const TOP = '';
+
     public function __construct(protected StorageConnection $connection) {}
 
     protected function rootName(): string
     {
         return self::cleanName($this->connection->root_folder_name ?: 'Insight BOS');
+    }
+
+    public function outsideFolder(string $name): string
+    {
+        return $this->ensureChild(static::TOP, $name);
     }
 
     protected function http(): PendingRequest

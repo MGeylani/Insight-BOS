@@ -61,10 +61,11 @@ class SystemStatus
             ! $beatAt ? 'لم يعمل الـ Scheduler بعد. فعّله من Laravel Toolkit (schedule:run كل دقيقة).'
                 : ($beatAt->lt(now()->subMinutes(5)) ? 'آخر تشغيل '.$beatAt->diffForHumans().'. التذكيرات والأتمتة والنسخ الاحتياطي متوقفة.' : 'يعمل. آخر تشغيل '.$beatAt->diffForHumans().'.'));
         $maxAge = (int) config('ops.backup_max_age_hours');
-        $add(! $lastBackup ? 'bad' : ($lastBackup->created_at->lt(now()->subHours($maxAge)) ? 'bad' : ($lastBackup->status === 'local' ? 'warn' : 'ok')), 'النسخ الاحتياطي',
-            ! $lastBackup ? 'لا توجد نسخة احتياطية بعد.'
+        $blocked = Backup::blocked();
+        $add($blocked || ! $lastBackup ? 'bad' : ($lastBackup->created_at->lt(now()->subHours($maxAge)) ? 'bad' : ($lastBackup->status === 'local' ? 'warn' : 'ok')), 'النسخ الاحتياطي',
+            $blocked ?? (! $lastBackup ? 'لا توجد نسخة احتياطية بعد.'
                 : 'آخر نسخة '.$lastBackup->created_at->diffForHumans().($lastBackup->status === 'local' ? ' — على الخادم فقط (اربط خدمة تخزين لتخرج النسخ من الخادم).' : ' — في خدمة التخزين.')
-                    .($lastTry && $lastTry->status === 'failed' ? ' آخر محاولة فشلت.' : ''));
+                    .($lastTry && $lastTry->status === 'failed' ? ' آخر محاولة فشلت.' : '')));
         $add(! $storage || $storage->status !== 'connected' ? 'warn' : 'ok', 'التخزين السحابي',
             ! $storage ? 'لا مزود مختار.' : ($storage->status === 'connected' ? 'مربوط: '.$storage->provider.'.' : 'المزود '.$storage->provider.' غير مربوط حالياً.'));
         $add($failed > 0 ? 'warn' : 'ok', 'المرفقات', $failed || $pending ? "بانتظار الرفع {$pending}، وفشل رفع $failed (تُعاد المحاولة كل 10 دقائق)." : 'لا مرفقات معلّقة.');
@@ -117,7 +118,7 @@ class SystemStatus
             'backups' => BackupRecord::latest('id')->limit(15)->get()->map(fn (BackupRecord $b) => [
                 ...$b->only('id', 'name', 'size', 'status', 'provider', 'url', 'tables', 'rows', 'encrypted', 'error'), 'created_at' => $b->created_at->toIso8601String(),
             ])->all(),
-            'backup_settings' => ['keep_days' => (int) config('ops.backup_keep_days'), 'encrypted' => (string) config('ops.backup_password') !== '', 'with_env' => (bool) config('ops.backup_env')],
+            'backup_settings' => ['keep_days' => (int) config('ops.backup_keep_days'), 'ready' => $blocked === null],
             'errors' => $errors,
             'performance' => ['slow' => $slow, 'queue' => $queue, 'threshold_ms' => (int) config('ops.slow_request_ms')],
         ];

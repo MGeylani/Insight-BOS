@@ -17,6 +17,9 @@ interface StorageProvider
     /** The BOS root folder (created on first use); returns its folder id. */
     public function rootFolder(): string;
 
+    /** Find or create a folder next to the BOS root (at the top of the account, not inside the root); returns its folder id. */
+    public function outsideFolder(string $name): string;
+
     /** Find or create a child folder by name; returns its folder id. */
     public function ensureChild(string $parentId, string $name): string;
 
