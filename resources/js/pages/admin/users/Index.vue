@@ -1,7 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
-import { Plus, Search, Pencil, Power } from '@lucide/vue';
+import { Plus, Search, Pencil, Power, Lock } from '@lucide/vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import Btn from '@/components/Btn.vue';
@@ -71,7 +71,8 @@ const toggle = (u) => {
                             <td class="text-slate-500">{{ formatDateTime(u.last_login_at) }}</td>
                             <td><Badge :tone="u.is_active ? 'green' : 'red'">{{ u.is_active ? 'نشط' : 'موقوف' }}</Badge></td>
                             <td>
-                                <div v-if="can('users.manage')" class="flex justify-end gap-1">
+                                <span v-if="can('users.manage') && !u.can_manage" class="flex justify-end p-2 text-slate-300" title="يديره مدير النظام"><Lock class="size-4" /></span>
+                                <div v-else-if="can('users.manage')" class="flex justify-end gap-1">
                                     <Link :href="`/admin/users/${u.id}/edit`" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-navy" title="تعديل"><Pencil class="size-4" /></Link>
                                     <button v-if="u.id !== me.id" class="rounded-lg p-2 hover:bg-slate-100" :class="u.is_active ? 'text-slate-500 hover:text-red-600' : 'text-emerald-600'" :title="u.is_active ? 'إيقاف' : 'تفعيل'" @click="toggle(u)"><Power class="size-4" /></button>
                                 </div>

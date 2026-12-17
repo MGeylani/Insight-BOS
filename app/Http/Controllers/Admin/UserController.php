@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,7 +21,8 @@ class UserController extends Controller
     {
         $search = trim((string) $request->query('search', ''));
 
-        $users = User::with('roleTemplate:id,name')
+        $actor = $request->user();
+        $users = User::with('roleTemplate:id,name', 'grants')
             ->withCount('grants')
             ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', "%$search%")->orWhere('email', 'like', "%$search%")))
             ->orderByDesc('is_active')->orderBy('name')
@@ -37,19 +39,21 @@ class UserController extends Controller
                 'grants_count' => $u->grants_count,
                 'two_factor' => $u->two_factor_confirmed_at !== null,
                 'last_login_at' => $u->last_login_at?->toIso8601String(),
+                'can_manage' => $u->administrableBy($actor),
             ]);
 
         return Inertia::render('admin/users/Index', ['users' => $users, 'filters' => ['search' => $search]]);
     }
 
-    public function create(): Response
+    public function create(Request $request): Response
     {
-        return Inertia::render('admin/users/Form', $this->formProps());
+        return Inertia::render('admin/users/Form', $this->formProps($request->user()));
     }
 
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
+        $this->assertGrantable($request->user(), $data['permissions']);
         $invite = $request->boolean('send_invite');
         $user = User::create($data['user'] + ($invite && empty($data['user']['password']) ? ['password' => \Illuminate\Support\Str::random(40)] : []));
         $user->syncPermissions($data['permissions']);
@@ -66,15 +70,19 @@ class UserController extends Controller
     /** Email a set-password link (new accounts, imported employees, a forgotten password). The link is shown as a fallback. */
     public function invite(Request $request, User $user): RedirectResponse
     {
+        $this->assertAdministrable($request->user(), $user);
         abort_if(! $user->is_active || $user->isPortal(), 422, 'الحساب موقوف أو حساب بوابة عميل (من صفحة العميل).');
         $r = \App\Services\Mail\AccountMail::invite($user, $user->is_guest ? 'guest' : 'team', $request->user());
 
         return back()->with('success', "أُرسل إلى {$user->email} رابط لتعيين كلمة المرور (صالح 3 أيام). الرابط أدناه احتياطاً.")->with('link', $r['link']);
     }
 
-    public function edit(User $user): Response
+    public function edit(Request $request, User $user): Response
     {
-        return Inertia::render('admin/users/Form', $this->formProps() + [
+        $this->assertAdministrable($request->user(), $user);
+
+        return Inertia::render('admin/users/Form', $this->formProps($request->user()) + [
+            'ownAccount' => $this->ownGrants($request->user(), $user),
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
@@ -92,6 +100,7 @@ class UserController extends Controller
 
     public function update(Request $request, User $user): RedirectResponse
     {
+        $this->assertAdministrable($request->user(), $user);
         $data = $this->validated($request, $user);
 
         if ($user->is($request->user()) && ! ($data['user']['is_active'] ?? true)) {
@@ -99,6 +108,11 @@ class UserController extends Controller
         }
 
         $before = $user->permissionMap();
+        // Nobody sets their own permissions: the form sends them back as they are, and anything else is refused.
+        if ($this->ownGrants($request->user(), $user) && $this->sorted($data['permissions']) !== $this->sorted($before)) {
+            throw ValidationException::withMessages(['permissions' => 'لا يمكنك تعديل صلاحياتك أنت. يعدّلها مدير النظام.']);
+        }
+        $this->assertGrantable($request->user(), $data['permissions']);
         $user->update($data['user']);
         $user->syncPermissions($data['permissions']);
         ActivityLogger::log('users.updated', $user, "تعديل المستخدم {$user->name}", [
@@ -111,6 +125,7 @@ class UserController extends Controller
 
     public function toggle(Request $request, User $user): RedirectResponse
     {
+        $this->assertAdministrable($request->user(), $user);
         if ($user->is($request->user())) {
             return back()->with('error', 'لا يمكنك إيقاف حسابك.');
         }
@@ -120,13 +135,63 @@ class UserController extends Controller
         return back()->with('success', $user->is_active ? 'تم تفعيل الحساب.' : 'تم إيقاف الحساب.');
     }
 
+    /** An account is managed only by someone it does not outrank (User::administrableBy). */
+    private function assertAdministrable(User $actor, User $user): void
+    {
+        abort_unless($user->administrableBy($actor), 403, $user->is_super_admin
+            ? 'حساب مدير النظام يعدّله مدير نظام فقط.'
+            : 'هذا الحساب يحمل صلاحيات لا تحملها أنت، فيديره مدير النظام.');
+    }
+
+    /** Is this the actor's own account, whose permissions they may not set? (A system admin holds everything anyway.) */
+    private function ownGrants(User $actor, User $user): bool
+    {
+        return $user->is($actor) && ! $actor->is_super_admin;
+    }
+
+    /**
+     * Nobody hands out what they do not hold: each permission given must be one the actor holds, in a scope no
+     * wider than their own.
+     *
+     * @param  array<string, string>  $permissions
+     */
+    private function assertGrantable(User $actor, array $permissions): void
+    {
+        if ($actor->is_super_admin) {
+            return;
+        }
+        $beyond = [];
+        foreach ($permissions as $permission => $scope) {
+            if (! $actor->hasPermission($permission, $scope)) {
+                [$module, $action] = explode('.', $permission, 2);
+                $beyond[] = config("permissions.modules.$module.label").' ← '.config("permissions.modules.$module.actions.$action");
+            }
+        }
+        if ($beyond) {
+            throw ValidationException::withMessages(['permissions' => 'لا تمنح صلاحية لا تحملها أنت، ولا بنطاق أوسع من نطاقك: '.implode('، ', $beyond).'.']);
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $map
+     * @return array<string, string>
+     */
+    private function sorted(array $map): array
+    {
+        ksort($map);
+
+        return $map;
+    }
+
     /** @return array<string, mixed> */
-    private function formProps(): array
+    private function formProps(User $actor): array
     {
         return [
             'catalog' => Permissions::catalog(),
             'scopes' => config('permissions.scopes'),
             'templates' => RoleTemplate::orderBy('name')->get(['id', 'name', 'permissions']),
+            // What the person filling the form may give: everything for a system admin (null), else their own grants.
+            'grantable' => $actor->is_super_admin ? null : (object) $actor->permissionMap(),
         ];
     }
 

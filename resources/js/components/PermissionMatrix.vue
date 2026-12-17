@@ -6,9 +6,18 @@ const props = defineProps({
     catalog: { type: Array, required: true },
     scopes: { type: Object, required: true },
     readonly: Boolean,
+    // What the person filling the form may give: permission => their own scope. null = everything.
+    grantable: { type: Object, default: null },
 });
 
 const scopeKeys = computed(() => Object.keys(props.scopes));
+
+// Scopes are listed narrowest first, so a scope's place is its width.
+const allowed = (key) => {
+    if (!props.grantable) return scopeKeys.value;
+    const top = scopeKeys.value.indexOf(props.grantable[key]);
+    return scopeKeys.value.filter((s, i) => i <= top);
+};
 
 function setScope(key, scope) {
     const next = { ...model.value };
@@ -20,8 +29,10 @@ function setScope(key, scope) {
 function setModule(mod, scope) {
     const next = { ...model.value };
     for (const a of mod.actions) {
-        if (scope) next[a.key] = scope;
-        else delete next[a.key];
+        const ok = allowed(a.key);
+        if (!scope) delete next[a.key];
+        else if (ok.includes(scope)) next[a.key] = scope;
+        else if (ok.length) next[a.key] = ok[ok.length - 1];
     }
     model.value = next;
 }
@@ -58,7 +69,8 @@ const tone = (scope) => ({
                         v-for="a in mod.actions"
                         :key="a.key"
                         class="flex items-center gap-1.5 rounded-xl border py-1 ps-3 pe-1 text-sm transition"
-                        :class="tone(model[a.key])"
+                        :class="[tone(model[a.key]), { 'opacity-50': !readonly && !allowed(a.key).length }]"
+                        :title="!readonly && !allowed(a.key).length ? 'لا تحمل هذه الصلاحية، فلا تمنحها' : null"
                     >
                         <span>{{ a.label }}</span>
                         <select
@@ -66,10 +78,11 @@ const tone = (scope) => ({
                             :value="model[a.key] ?? ''"
                             class="rounded-lg border-0 bg-white/80 py-0.5 ps-2 pe-7 text-xs text-slate-700 focus:ring-2 focus:ring-brand/30"
                             :aria-label="`${mod.label} - ${a.label}`"
+                            :disabled="!allowed(a.key).length"
                             @change="setScope(a.key, $event.target.value)"
                         >
                             <option value="">بدون</option>
-                            <option v-for="s in scopeKeys" :key="s" :value="s">{{ scopes[s] }}</option>
+                            <option v-for="s in allowed(a.key)" :key="s" :value="s">{{ scopes[s] }}</option>
                         </select>
                         <span v-else-if="model[a.key]" class="pe-2 text-xs opacity-80">· {{ scopes[model[a.key]] }}</span>
                     </div>
