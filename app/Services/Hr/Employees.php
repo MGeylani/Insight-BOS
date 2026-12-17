@@ -90,7 +90,7 @@ class Employees
     /** @param array<string, mixed> $profile */
     public static function update(Employee $e, array $account, array $profile, User $by, bool $canSalary): void
     {
-        DB::transaction(function () use ($e, $account, $profile, $canSalary) {
+        DB::transaction(function () use ($e, $account, $profile, $canSalary, $by) {
             if (! $canSalary) {
                 $profile = array_diff_key($profile, array_flip(Employee::SALARY_FIELDS));
             }
@@ -98,6 +98,10 @@ class Employees
                 throw ValidationException::withMessages(['manager_id' => 'لا يمكن أن يكون الموظف مديراً لنفسه.']);
             }
             $user = $e->user;
+            // The sign-in address is the account itself: it changes here only for someone who could manage that account in «المستخدمون».
+            if (isset($account['email']) && mb_strtolower((string) $account['email']) !== mb_strtolower((string) $user->email) && ! $user->administrableBy($by)) {
+                throw ValidationException::withMessages(['email' => 'بريد الدخول لهذا الحساب يغيّره مدير النظام.']);
+            }
             $user->fill(array_intersect_key($account, array_flip(['name', 'email', 'phone'])));
             if (array_key_exists('capacity_hours', $account)) {
                 $user->forceFill(['capacity_hours' => $account['capacity_hours']]);

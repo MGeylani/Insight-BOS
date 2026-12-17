@@ -13,7 +13,8 @@ class UserManagementTest extends TestCase
 
     public function test_manager_creates_user_with_direct_permissions(): void
     {
-        $manager = $this->userWith(['users.view' => 'all', 'users.manage' => 'all']);
+        // A manager gives what they hold themselves (see UserAdminLimitsTest).
+        $manager = $this->userWith(['users.view' => 'all', 'users.manage' => 'all', 'crm.view' => 'all', 'tasks.edit' => 'all']);
 
         $this->actingAs($manager)->post('/admin/users', [
             'name' => 'ليلى',

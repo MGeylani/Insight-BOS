@@ -10,7 +10,7 @@ import Field from '@/components/Field.vue';
 import Toggle from '@/components/Toggle.vue';
 import PermissionMatrix from '@/components/PermissionMatrix.vue';
 
-const props = defineProps({ user: Object, catalog: Array, scopes: Object, templates: Array });
+const props = defineProps({ user: Object, catalog: Array, scopes: Object, templates: Array, grantable: Object, ownAccount: Boolean });
 const editing = computed(() => !!props.user);
 
 const form = useForm({
@@ -26,12 +26,22 @@ const form = useForm({
 });
 
 const chosen = ref(form.role_template_id ?? '');
+// A template is applied as far as the person applying it may give: what they do not hold is left out, a wider scope is narrowed to theirs.
+function clip(permissions) {
+    const order = Object.keys(props.scopes);
+    const out = {};
+    for (const [key, scope] of Object.entries(permissions)) {
+        const mine = props.grantable[key];
+        if (mine) out[key] = order.indexOf(scope) <= order.indexOf(mine) ? scope : mine;
+    }
+    return out;
+}
 function applyTemplate() {
     const t = props.templates.find((x) => x.id === Number(chosen.value));
     if (!t) return;
     const hasGrants = Object.keys(form.permissions).length > 0;
     if (hasGrants && !confirm(`استبدال الصلاحيات الحالية بقالب «${t.name}»؟ يمكنك تعديلها بعد ذلك.`)) return;
-    form.permissions = { ...t.permissions };
+    form.permissions = props.grantable ? clip(t.permissions) : { ...t.permissions };
     form.role_template_id = t.id;
 }
 
@@ -82,7 +92,7 @@ const submit = () => {
                         <h2 class="text-lg font-semibold text-navy">الصلاحيات</h2>
                         <p class="text-sm text-slate-500">اختر قالباً جاهزاً لتعبئة سريعة، ثم عدّل ما تريد لهذا الشخص تحديداً.</p>
                     </div>
-                    <div v-if="!user?.is_super_admin" class="flex items-end gap-2">
+                    <div v-if="!user?.is_super_admin && !ownAccount" class="flex items-end gap-2">
                         <select v-model="chosen" class="field-input w-56">
                             <option value="">— اختر قالباً —</option>
                             <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
@@ -92,7 +102,12 @@ const submit = () => {
                 </div>
                 <div v-if="user?.is_guest" class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">حساب ضيف: يرى المهام المشتركة معه فقط (من زر «مشاركة» في المهام)، مهما كانت الصلاحيات هنا.</div>
                 <div v-if="user?.is_super_admin" class="rounded-xl bg-navy-50 px-4 py-3 text-sm text-navy">هذا الحساب مدير النظام ويملك كل الصلاحيات تلقائياً.</div>
-                <PermissionMatrix v-else v-model="form.permissions" :catalog="catalog" :scopes="scopes" />
+                <template v-else>
+                    <div v-if="ownAccount" class="mb-3 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">هذه صلاحياتك أنت: يعدّلها مدير النظام.</div>
+                    <div v-else-if="grantable" class="mb-3 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">تمنح ما تحمله أنت فقط، وبنطاق لا يتجاوز نطاقك. ما عدا ذلك يمنحه مدير النظام.</div>
+                    <p v-if="form.errors.permissions" class="field-error mb-3">{{ form.errors.permissions }}</p>
+                    <PermissionMatrix v-model="form.permissions" :catalog="catalog" :scopes="scopes" :grantable="grantable" :readonly="ownAccount" />
+                </template>
             </div>
         </form>
     </AppLayout>

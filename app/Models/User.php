@@ -94,10 +94,33 @@ class User extends Authenticatable
     public function permissionMap(): array
     {
         if ($this->permissionCache === null) {
-            $this->permissionCache = $this->grants()->pluck('scope', 'permission')->all();
+            $this->permissionCache = ($this->relationLoaded('grants') ? $this->grants : $this->grants())->pluck('scope', 'permission')->all();
         }
 
         return $this->permissionCache;
+    }
+
+    /**
+     * May $actor administer this account: edit it, set its password, send its set-password link, stop it, or
+     * reset its two-step sign-in? A system admin may, for anyone. Anyone else only when the account is not a
+     * system admin's and holds nothing beyond what $actor holds, so that managing an account never hands
+     * its manager a permission they were not given.
+     */
+    public function administrableBy(User $actor): bool
+    {
+        if ($actor->is_super_admin) {
+            return true;
+        }
+        if ($this->is_super_admin) {
+            return false;
+        }
+        foreach ($this->permissionMap() as $permission => $scope) {
+            if (! $actor->hasPermission($permission, $scope)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function hasPermission(string $permission, ?string $minScope = null): bool
@@ -176,5 +199,6 @@ class User extends Authenticatable
             $this->grants()->create(['permission' => $permission, 'scope' => $scope]);
         }
         $this->permissionCache = null;
+        $this->unsetRelation('grants');
     }
 }

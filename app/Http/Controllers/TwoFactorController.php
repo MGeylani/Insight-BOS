@@ -53,7 +53,7 @@ class TwoFactorController extends Controller
     /** A lost phone: the admin clears it, and the person sets it up again at their next sign-in. */
     public function reset(Request $request, User $user): RedirectResponse
     {
-        abort_if($user->is_super_admin && ! $request->user()->is_super_admin, 403);
+        abort_unless($user->administrableBy($request->user()), 403);
         TwoFactor::disable($user, $request->user());
 
         return back()->with('success', "أُعيد ضبط التحقق بخطوتين لـ {$user->name}.");
