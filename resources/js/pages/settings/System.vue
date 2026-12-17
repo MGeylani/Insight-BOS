@@ -8,7 +8,7 @@ import Btn from '@/components/Btn.vue';
 import Badge from '@/components/Badge.vue';
 import { formatDateTime } from '@/lib/format';
 
-const props = defineProps({ status: Object });
+const props = defineProps({ status: Object, canDownloadBackups: Boolean });
 const busy = ref(false);
 const backup = () => confirm('أخذ نسخة احتياطية الآن؟ قد تستغرق دقيقة.') && router.post('/settings/system/backup', {}, { preserveScroll: true, onStart: () => (busy.value = true), onFinish: () => (busy.value = false) });
 const refresh = () => router.reload();
@@ -46,8 +46,9 @@ const retry = (m) => router.post(`/settings/system/mail/${m.id}/retry`, {}, { pr
                     <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">
                         <h2 class="me-auto font-semibold text-navy">النسخ الاحتياطية</h2>
                         <span class="text-xs text-slate-500">يومياً 02:30 · تُحفظ {{ status.backup_settings.keep_days }} يوماً ·
-                            <template v-if="status.backup_settings.encrypted"><Lock class="inline size-3" /> مشفّرة</template><template v-else>غير مشفّرة (BACKUP_PASSWORD)</template></span>
+                            <template v-if="status.backup_settings.ready"><Lock class="inline size-3" /> مشفّرة</template><template v-else>متوقفة حتى تُضبط BACKUP_PASSWORD</template></span>
                     </div>
+                    <p class="border-b border-slate-100 px-5 py-2 text-xs text-slate-500">النسخة تضم قاعدة البيانات فقط. احفظ نسخة من ملف <span dir="ltr">.env</span> (فيه APP_KEY) مع كلمة مرور النسخ خارج الخادم.</p>
                     <div class="overflow-x-auto">
                         <table v-if="status.backups.length" class="tbl">
                             <thead><tr><th>التاريخ</th><th>الحالة</th><th>الحجم</th><th>الجداول / الصفوف</th><th></th></tr></thead>
@@ -59,7 +60,7 @@ const retry = (m) => router.post(`/settings/system/mail/${m.id}/retry`, {}, { pr
                                     <td class="num">{{ b.tables }} / {{ b.rows }}</td>
                                     <td class="whitespace-nowrap">
                                         <a v-if="b.url" :href="b.url" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-xs text-brand hover:underline"><ExternalLink class="size-3.5" /> فتح</a>
-                                        <a v-else-if="b.status === 'local'" :href="`/settings/system/backups/${b.id}`" class="inline-flex items-center gap-1 text-xs text-brand hover:underline"><Download class="size-3.5" /> تنزيل</a>
+                                        <a v-else-if="b.status === 'local' && canDownloadBackups" :href="`/settings/system/backups/${b.id}`" class="inline-flex items-center gap-1 text-xs text-brand hover:underline"><Download class="size-3.5" /> تنزيل</a>
                                     </td>
                                 </tr>
                             </tbody>

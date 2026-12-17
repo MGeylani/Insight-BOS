@@ -55,9 +55,11 @@ class OneDrive extends OAuthDriver
         return $r->json('mail') ?: ($r->json('userPrincipalName') ?: ($r->json('displayName') ?: 'OneDrive'));
     }
 
+    protected const TOP = 'root';
+
     public function rootFolder(): string
     {
-        return $this->ensureChild('root', $this->rootName());
+        return $this->ensureChild(self::TOP, $this->rootName());
     }
 
     public function ensureChild(string $parentId, string $name): string

@@ -89,7 +89,10 @@ class LaunchTest extends TestCase
         $this->assertTrue($b->encrypted);
         $this->assertGreaterThan(0, $b->size);
         $this->assertSame([], Storage::disk('local')->files('backups')); // nothing left on the server
-        Http::assertSent(fn (Request $r) => $r->method() === 'PUT' && str_contains(rawurldecode($r->url()), 'النسخ الاحتياطية') && str_ends_with($r->url(), '.zip'));
+        // It goes to a folder of its own next to the BOS root, not inside it.
+        $this->assertStringStartsWith('/Insight BOS - النسخ الاحتياطية/bos-', $b->external_id);
+        Http::assertSent(fn (Request $r) => $r->method() === 'PUT' && str_contains(rawurldecode($r->url()), '/dav/Insight BOS - النسخ الاحتياطية/bos-') && str_ends_with($r->url(), '.zip'));
+        Http::assertNotSent(fn (Request $r) => in_array($r->method(), ['PUT', 'MKCOL'], true) && preg_match('#/dav/Insight BOS(/|$)#u', rawurldecode($r->url())));
         // The 20-day-old one is gone, from the provider too.
         $this->assertNull(BackupRecord::find($old->id));
         Http::assertSent(fn (Request $r) => $r->method() === 'DELETE' && str_contains($r->url(), 'old.zip'));
@@ -100,16 +103,21 @@ class LaunchTest extends TestCase
 
     public function test_without_storage_the_backup_stays_on_the_server_and_can_be_downloaded_and_restored(): void
     {
-        config(['ops.backup_password' => null]);
+        config(['ops.backup_password' => 'secret-pass']);
         $admin = $this->admin();
         $this->actingAs($admin)->post('/settings/system/backup')->assertSessionHas('error');
         $b = BackupRecord::sole();
         $this->assertSame('local', $b->status);
-        $this->assertFalse($b->encrypted);
+        $this->assertTrue($b->encrypted);
         $zipPath = Storage::disk('local')->path('backups/'.$b->name);
         $zip = new ZipArchive;
         $this->assertTrue($zip->open($zipPath));
-        $this->assertNotFalse($zip->locateName('database.sql'));
+        // The database only (no .env), and unreadable without the password.
+        $this->assertSame(1, $zip->numFiles);
+        $this->assertSame('database.sql', $zip->getNameIndex(0));
+        $this->assertFalse($zip->getFromName('database.sql'));
+        $zip->setPassword('secret-pass');
+        $this->assertStringStartsWith('-- Insight BOS backup', (string) $zip->getFromName('database.sql'));
         $zip->close();
         $this->get("/settings/system/backups/{$b->id}")->assertOk()->assertDownload($b->name);
 
@@ -120,6 +128,39 @@ class LaunchTest extends TestCase
         $this->assertGreaterThan(40, Backup::restore($zipPath, null, 'restore_test'));
         $this->assertSame(User::count(), DB::connection('restore_test')->table('users')->count());
         $this->assertSame(1, Artisan::call('backup:restore', ['path' => $zipPath]));
+
+        // Taking the archive off the server is for the system admin alone, whatever else a person may manage.
+        $manager = $this->userWith(['settings.manage' => 'all']);
+        $this->actingAs($manager)->get("/settings/system/backups/{$b->id}")->assertForbidden();
+        $this->actingAs($manager)->get('/settings/system')->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('canDownloadBackups', false)->where('status.backup_settings.ready', true));
+    }
+
+    public function test_no_backup_is_taken_without_a_password(): void
+    {
+        $this->connectStorage();
+        config(['ops.backup_password' => null]);
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->post('/settings/system/backup')->assertSessionHas('error');
+        $b = BackupRecord::sole();
+        $this->assertSame('failed', $b->status);
+        $this->assertStringContainsString('BACKUP_PASSWORD', $b->error);
+        $this->assertNull($b->external_id);
+        $this->assertSame([], Storage::disk('local')->allFiles()); // nothing was written, nothing was sent
+        Http::assertNotSent(fn (Request $r) => $r->method() === 'PUT');
+        $this->assertSame(1, Artisan::call('backup:run'));
+
+        // The status page says why, in red, until the password is set.
+        $check = collect(SystemStatus::report()['checks'])->firstWhere('title', 'النسخ الاحتياطي');
+        $this->assertSame('bad', $check['level']);
+        $this->assertStringContainsString('BACKUP_PASSWORD', $check['text']);
+        $this->actingAs($admin)->get('/settings/system')->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('status.backup_settings.ready', false)->where('canDownloadBackups', true));
+
+        config(['ops.backup_password' => 'secret-pass']);
+        $this->assertSame(0, Artisan::call('backup:run'));
+        $this->assertSame('ok', BackupRecord::latest('id')->first()->status);
     }
 
     public function test_status_page_reports_scheduler_backups_and_errors(): void
@@ -131,6 +172,7 @@ class LaunchTest extends TestCase
         SystemStatus::beat();
         SystemStatus::recordTask("'/usr/bin/php' 'artisan' tasks:reminders", 0, 0.42);
         SystemStatus::recordTask("'/usr/bin/php' 'artisan' backup:run", 1, null, 'boom');
+        config(['ops.backup_password' => 'secret-pass']);
         Backup::run($admin);
         $report = SystemStatus::report();
         $this->assertSame('ok', collect($report['checks'])->firstWhere('title', 'المهام المجدولة (Scheduler)')['level']);

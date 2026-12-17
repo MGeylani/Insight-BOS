@@ -14,8 +14,10 @@ use Illuminate\Validation\ValidationException;
 use ZipArchive;
 
 /**
- * Database backups without shell tools (shared hosting): a SQL dump written by PHP, zipped with the .env file,
- * optionally encrypted, and sent to the connected storage provider under «Insight BOS/النسخ الاحتياطية».
+ * Database backups without shell tools (shared hosting): a SQL dump written by PHP, in a zip that is always
+ * encrypted with BACKUP_PASSWORD (no password, no backup), sent to the connected storage provider into a folder
+ * of its own next to the BOS root, not inside it (StorageManager::backupFolder). The archive holds the database
+ * only: the .env file is not in it, and a copy of it is kept by hand outside the server (docs/DEPLOY.md).
  * With no provider connected the archive stays on the server and is flagged as such.
  *
  * Dump format: one statement, then a line "-- ;;". restore() runs it back, statement by statement; the same
@@ -37,15 +39,23 @@ class Backup
         $zipPath = $disk->path(self::DIR.'/'.$name);
         $record = new BackupRecord(['name' => $name, 'created_by' => $by?->id, 'status' => 'failed']);
 
+        if ($why = self::blocked()) {
+            $record->fill(['error' => $why])->save();
+            ActivityLogger::log('ops.backup', null, 'فشلت النسخة الاحتياطية', ['status' => 'failed', 'size' => null]);
+
+            return $record;
+        }
+
+        $c = null;
         try {
             [$tables, $rows] = self::dump($sql);
-            $encrypted = self::package($zipPath, $sql);
+            self::package($zipPath, $sql);
             @unlink($sql);
-            $record->fill(['tables' => $tables, 'rows' => $rows, 'size' => (int) filesize($zipPath), 'encrypted' => $encrypted]);
+            $record->fill(['tables' => $tables, 'rows' => $rows, 'size' => (int) filesize($zipPath), 'encrypted' => true]);
 
             $c = StorageManager::connected();
             if ($c) {
-                $folder = StorageManager::systemFolder($c, ['النسخ الاحتياطية']);
+                $folder = StorageManager::backupFolder($c);
                 $up = Providers::driver($c)->upload($zipPath, $name, 'application/zip', $folder);
                 $record->fill(['status' => 'ok', 'storage_connection_id' => $c->id, 'provider' => $c->provider, 'external_id' => $up['external_id'], 'url' => $up['url'] ?? null]);
                 @unlink($zipPath);
@@ -55,6 +65,9 @@ class Backup
             }
         } catch (\Throwable $e) {
             @unlink($sql);
+            if ($c && $e instanceof StorageException && $e->status === 404) {
+                StorageManager::forgetBackupFolder($c); // the folder was removed in the provider: recreate next time
+            }
             // The archive is kept when only the upload failed, so the night is not lost.
             $kept = is_file($zipPath);
             $record->fill(['status' => $kept ? 'local' : 'failed', 'local_path' => $kept ? self::DIR.'/'.$name : null,
@@ -171,28 +184,32 @@ class Backup
         return [count($tables), $total];
     }
 
-    /** Zip the dump (and the .env file); encrypted when a backup password is set. Returns whether it is encrypted. */
-    private static function package(string $zipPath, string $sqlPath): bool
+    /** Why no backup can be taken right now (shown on the status page), or null when one can. */
+    public static function blocked(): ?string
+    {
+        if ((string) config('ops.backup_password') === '') {
+            return 'لم تُضبط كلمة مرور النسخ الاحتياطي (BACKUP_PASSWORD في ملف .env ثم config:cache). لا تُؤخذ نسخة بلا تشفير.';
+        }
+        if (! method_exists(ZipArchive::class, 'setEncryptionName') || ! defined('ZipArchive::EM_AES_256')) {
+            return 'الخادم لا يدعم تشفير الأرشيف (ZipArchive AES-256). لا تُؤخذ نسخة بلا تشفير.';
+        }
+
+        return null;
+    }
+
+    /** Zip the dump, encrypted (AES-256) with the backup password. An archive that could not be encrypted is not kept. */
+    private static function package(string $zipPath, string $sqlPath): void
     {
         $zip = new ZipArchive;
         if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             throw new \RuntimeException('تعذّر إنشاء أرشيف النسخة الاحتياطية.');
         }
-        $password = (string) config('ops.backup_password');
-        $files = ['database.sql' => $sqlPath];
-        if (config('ops.backup_env') && is_file(base_path('.env'))) {
-            $files['env.txt'] = base_path('.env');
+        $zip->addFile($sqlPath, 'database.sql');
+        $encrypted = $zip->setEncryptionName('database.sql', ZipArchive::EM_AES_256, (string) config('ops.backup_password'));
+        if (! $zip->close() || ! $encrypted) {
+            @unlink($zipPath);
+            throw new \RuntimeException('تعذّر تشفير أرشيف النسخة الاحتياطية.');
         }
-        $encrypted = false;
-        foreach ($files as $name => $path) {
-            $zip->addFile($path, $name);
-            if ($password !== '' && method_exists($zip, 'setEncryptionName') && defined('ZipArchive::EM_AES_256')) {
-                $encrypted = $zip->setEncryptionName($name, ZipArchive::EM_AES_256, $password) || $encrypted;
-            }
-        }
-        $zip->close();
-
-        return $encrypted;
     }
 
     /**

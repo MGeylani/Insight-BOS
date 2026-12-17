@@ -8,6 +8,7 @@ use App\Services\Storage\Drivers\GoogleDrive;
 use App\Services\Storage\Drivers\OneDrive;
 use App\Services\Storage\Drivers\WebDav;
 use App\Services\Storage\StorageException;
+use App\Services\Storage\StorageManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -314,6 +315,47 @@ class StorageDriversTest extends TestCase
         $this->assertNull($out['url']);
         Http::assertSent(fn (Request $r) => $r->method() === 'PUT' && str_ends_with($r->url(), rawurlencode('brief (2).pdf')) && $r->body() === '0123456789');
         $d->delete($out['external_id']); // 404 is fine
+    }
+
+    public function test_the_backup_folder_sits_next_to_the_root_not_inside_it(): void
+    {
+        $name = 'Insight BOS - النسخ الاحتياطية';
+        Http::fake(function (Request $r) {
+            $url = rawurldecode($r->url());
+
+            return match (true) {
+                // Google Drive: not found, then created.
+                $r->method() === 'GET' && str_contains($url, '/drive/v3/files') => Http::response(['files' => []]),
+                $r->method() === 'POST' && str_contains($url, '/drive/v3/files') => Http::response(['id' => 'G-backups']),
+                // OneDrive: not found, then created.
+                $r->method() === 'GET' && str_contains($url, 'graph.microsoft.com') => Http::response(['error' => ['code' => 'itemNotFound']], 404),
+                $r->method() === 'POST' && str_contains($url, 'graph.microsoft.com') => Http::response(['id' => 'O-backups']),
+                str_contains($url, 'create_folder_v2') => Http::response(['metadata' => ['path_display' => $r['path']]]),
+                $r->method() === 'MKCOL' => Http::response('', 201),
+                default => Http::response('unexpected', 500),
+            };
+        });
+
+        $drive = $this->connection('google_drive');
+        $this->assertSame('G-backups', StorageManager::backupFolder($drive));
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_contains($r->url(), '/drive/v3/files') && $r['name'] === $name && $r['parents'] === ['root']);
+
+        $this->assertSame('O-backups', StorageManager::backupFolder($this->connection('onedrive')));
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/me/drive/items/root/children') && $r['name'] === $name);
+
+        $this->assertSame("/$name", StorageManager::backupFolder($this->connection('dropbox')));
+
+        $nas = $this->connection('wd_mycloud', ['base_url' => 'https://nas.test/dav', 'username' => 'bos', 'password' => 'p']);
+        $this->assertSame("/$name", StorageManager::backupFolder($nas));
+        Http::assertSent(fn (Request $r) => $r->method() === 'MKCOL' && rawurldecode($r->url()) === "https://nas.test/dav/$name");
+
+        // Remembered: asked for again, nothing is sent; forgotten (the folder was removed), it is made again.
+        $sent = count(Http::recorded());
+        $this->assertSame('G-backups', StorageManager::backupFolder($drive));
+        $this->assertCount($sent, Http::recorded());
+        StorageManager::forgetBackupFolder($drive);
+        StorageManager::backupFolder($drive);
+        $this->assertGreaterThan($sent, count(Http::recorded()));
     }
 
     public function test_webdav_wrong_password(): void

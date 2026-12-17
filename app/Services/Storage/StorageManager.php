@@ -34,6 +34,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class StorageManager
 {
+    private const BACKUP_KEY = 'outside:backups';
+
     /** The active provider, when it is connected. */
     public static function connected(): ?StorageConnection
     {
@@ -138,6 +140,20 @@ class StorageManager
         $driver = Providers::driver($c);
 
         return self::remember($c, 'system:'.implode('/', $segments), fn () => self::path($driver, self::root($c, $driver), $segments));
+    }
+
+    /**
+     * Where backups go: a folder of its own at the top of the storage account, next to the BOS root and not
+     * inside it, so sharing the BOS folder with the team never shares the backups.
+     */
+    public static function backupFolder(StorageConnection $c): string
+    {
+        return self::remember($c, self::BACKUP_KEY, fn () => Providers::driver($c)->outsideFolder(($c->root_folder_name ?: 'Insight BOS').' - النسخ الاحتياطية'));
+    }
+
+    public static function forgetBackupFolder(StorageConnection $c): void
+    {
+        StorageFolder::where('storage_connection_id', $c->id)->where('key', self::BACKUP_KEY)->delete();
     }
 
     private static function root(StorageConnection $c, StorageProvider $driver): string

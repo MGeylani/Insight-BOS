@@ -50,9 +50,11 @@ class GoogleDrive extends OAuthDriver
         return $r->json('user.emailAddress') ?: ($r->json('user.displayName') ?: 'Google Drive');
     }
 
+    protected const TOP = 'root';
+
     public function rootFolder(): string
     {
-        return $this->ensureChild('root', $this->rootName());
+        return $this->ensureChild(self::TOP, $this->rootName());
     }
 
     public function ensureChild(string $parentId, string $name): string
