@@ -72,8 +72,9 @@ class Attachments
     public const INLINE_TYPES = [
         'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/bmp', 'image/x-ms-bmp',
         'image/vnd.microsoft.icon', 'image/x-icon',
-        'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-m4v', 'video/3gpp',
+        'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-m4v', 'video/3gpp', 'video/x-matroska',
         'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/webm',
+        'audio/flac', 'audio/x-flac',
         'application/pdf',
     ];
 
