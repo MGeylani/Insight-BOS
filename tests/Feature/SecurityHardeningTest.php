@@ -104,6 +104,7 @@ class SecurityHardeningTest extends TestCase
 
     public function test_wrong_codes_are_limited(): void
     {
+        $this->freezeTime(); // the message counts the seconds left: without this it reads 59 when a second ticks over mid-test
         $user = $this->withTwoFactor(User::factory()->create(['email' => 'l@insight.test']));
         $this->post('/login', ['email' => 'l@insight.test', 'password' => 'password']);
         for ($i = 0; $i < 5; $i++) {
@@ -177,6 +178,7 @@ class SecurityHardeningTest extends TestCase
 
     public function test_failed_logins_are_limited_per_email_and_ip(): void
     {
+        $this->freezeTime(); // as above: the message counts the seconds left
         $user = User::factory()->create(['email' => 'x@insight.test']);
         for ($i = 0; $i < 5; $i++) {
             $this->post('/login', ['email' => 'X@insight.test', 'password' => 'nope'])->assertSessionHasErrors('email');
